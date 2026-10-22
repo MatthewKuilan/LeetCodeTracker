@@ -1,0 +1,51 @@
+Project brief: LeetCode Progress Tracker
+Purpose
+Build a full-stack app for people preparing for software engineering jobs to organize coding problems, record what they’ve solved, keep private notes, and review their progress. The audience is computer-literate learners, including you.
+Version-one scope
+Users can:
+- Register, sign in, and manage their own practice data.
+- Browse a shared problem catalog seeded with problem metadata and links to LeetCode.
+- Filter problems by topic and difficulty.
+- Track a problem as Not started, In progress, or Solved.
+- Record solve dates and keep a history of solve events.
+- Create, edit, and delete private notes on problems.
+- Review total solved problems and progress by topic, difficulty, and date.
+The catalog stores titles, difficulty, topics, and links—not copied problem statements. GPT-powered help and user-created catalog entries are out of scope for v1.
+Proposed technology stack
+- Frontend: React, TypeScript, and Vite
+- Backend: Python and FastAPI
+- Database: PostgreSQL
+- Database access: SQLAlchemy ORM, with Alembic migrations
+- Request and response validation: Pydantic
+- Authentication: hashed passwords and bearer-token authentication, with each API request scoped to the signed-in user
+- Local database: Docker Compose
+FastAPI’s SQL database guidance covers integrating an API with a relational database and generating interactive API documentation. SQLAlchemy provides the ORM layer, and Alembic manages database schema changes. (FastAPI SQL database tutorial, SQLAlchemy ORM guide, Alembic documentation)
+Proposed architecture
+Use a modular monolith: one FastAPI application with separate modules for accounts, problems, tracking, notes, and progress.
+The React app calls the REST API. FastAPI validates requests, checks authentication and ownership, and calls service and repository layers that read or update PostgreSQL. The app’s API contract can be explored through FastAPI’s generated /docs page.
+Example API areas:
+- /api/auth — registration and login
+- /api/problems and /api/topics — catalog search and filters
+- /api/me/progress — status updates and solve history
+- /api/me/notes — private problem notes
+- /api/me/summary — progress totals and breakdowns
+Proposed database schema
+Table	Purpose and key fields
+users	id, unique email, password_hash, created_at
+topics	id, unique name
+problems	id, title, difficulty, platform, external_url, created_at
+problem_topics	Join table linking problems to topics; composite key of problem_id and topic_id
+user_problem_progress	Current status per user and problem; user_id, problem_id, status, first_attempted_at, updated_at
+solve_logs	Solve events over time; id, user_id, problem_id, solved_at
+problem_notes	Private notes; id, user_id, problem_id, content, created_at, updated_at
+
+
+Use foreign keys and uniqueness constraints to protect relationships—for example, one current progress row per (user_id, problem_id). PostgreSQL supports these constraints directly. (PostgreSQL constraints)
+Development plan
+1. Set up the foundation: Python environment, FastAPI app, React app, PostgreSQL Compose service, and Alembic migrations.
+2. Build accounts: registration, login, password hashing, and authenticated user isolation.
+3. Build the catalog: topic and problem models, seed data, list/detail endpoints, and topic/difficulty filters.
+4. Build tracking and notes: status changes, solve logs, and private note management.
+5. Build progress views: totals and summaries by date, topic, and difficulty; connect the React dashboard to the API.
+6. Polish and deploy: validation and error handling, API documentation, containerized deployment, and setup instructions.
+Version-one finish line: a user can create an account, browse and filter problems, mark problems in progress or solved, add private notes, and see their progress reflected in the dashboard.
