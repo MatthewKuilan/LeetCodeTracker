@@ -1,3 +1,50 @@
+import { BrowserRouter, Route, Routes, Navigate } from 'react';
+import { useState } from 'react';
+import Home from './pages/home';
+import Login from './pages/login';
+import Problems from './pages/problems';
+
+interface User {
+  email: string;
+  password: string;
+}
+
+function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const systemStatus: string = "System is running";
+
+  return (  
+    <BrowserRouter>
+      <div className="AppContainer">
+      {/* global banner demonstrating string type injection*/}
+        <header className="system banner">
+          <p>{systemStatus}</p>
+        </header>
+
+        <Routes>
+          {/* public home page */}
+          <Route path="/" element={<Home />} />
+          {/* login page */}
+          <Route path="/login" element={<Login setUser={setUser} />} />
+          {/* problems page, only accessible if user is logged in */}
+          <Route path="/problems" element={user ? <Problems /> : <Navigate to="/login" />} /> 
+        </Routes>
+      </div>
+    
+    </BrowserRouter>
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { useEffect, useState, type FormEvent } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -37,7 +84,7 @@ function App() {
     void loadProblems();
   }, []);
 
-  async function addProblem(event: FormEvent<HTMLFormElement>) {
+  async function addProblem(event: SubmitEvent | FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
 
