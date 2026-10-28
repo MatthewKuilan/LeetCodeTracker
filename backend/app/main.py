@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import APIKeyCookie, OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -25,16 +25,21 @@ app.add_middleware(
     allow_origins=["http://localhost:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
+    allow_credentials=True, 
 )
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None):
+def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=15)
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, "your_secret_key", algorithm="HS256")
+    encoded_jwt = jwt.encode(
+                            to_encode,
+                            "your_secret_key", 
+                            algorithm="HS256"
+                            )
     return encoded_jwt
 
 def hash_password(password: str) -> str:
@@ -42,8 +47,43 @@ def hash_password(password: str) -> str:
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
 
+# might change the subject to id instead of email, but for now, email is fine, add actual secret key to config file or env variable
+def get_user_from_token(token: str):
+    try:
+        payload = jwt.decode(
+            token, 
+            "your_secret_key", 
+            algorithms=["HS256"]
+        )
+        email: str = payload.get("sub")
+        if email is None:
+            return None
+        return email
+    except jwt.PyJWTError:
+        return None
+
+# might change the subject to id instead of email, but for now, email is fine
+def get_current_user(
+        access_token: Annotated[str | None, Cookie()] = None,
+        db: Session = Depends(get_db)
+    ):
+
+    if access_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authentication credentials",
+        )
+    user = get_user_from_token(access_token)
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication credentials",
+        )
+    return db.scalar(select(User).where(User.email == user))
+
 class Token(BaseModel):
-    access_token: str
+    token: str
     token_type: str
 
 class UserCreate(BaseModel):
@@ -56,6 +96,9 @@ class UserResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class loginResponse(BaseModel):
+    message: str
 
 class ProblemCreate(BaseModel):
     title: str
@@ -92,9 +135,11 @@ def create_user(
 
     return new_user
 
-@app.post("/api/login", response_model=Token)
+# might change the subject of the token to id instead of email, but for now, email is fine
+@app.post("/api/login", response_model=loginResponse)
 def login_user(
     user: UserCreate,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     existing_user = db.scalar(
@@ -113,32 +158,40 @@ def login_user(
             detail="Invalid email or password",
         )
 
-    access_token_expires = timedelta(minutes=30)
-    access_token = create_access_token(
-        data={"sub": existing_user.email}, expires_delta=access_token_expires
+    token_expires = timedelta(minutes=30)
+    token = create_token(
+        data={"sub": existing_user.email}, expires_delta=token_expires
     )
 
     response.set_cookie(
         key="access_token",
-        value=access_token,
+        value=token,
         httponly=True,
-        secure=True,
+        secure=False,  # Set to True in production with HTTPS
         samesite="lax",
         max_age=1800,
         path="/"
     )
 
-    return {"login": "success", "access_token": access_token, "token_type": "bearer"}
+    return {"message": "Login successful"}
 
 @app.post("/api/logout", status_code=200)
 def logout_user(response: Response):
     response.delete_cookie(key="access_token", path="/")  
 
-
-
 @app.get("/api/problems", response_model=list[ProblemResponse])
 def list_problems(db: Session = Depends(get_db)):
     return db.scalars(select(Problem).order_by(Problem.id)).all()
+
+@app.get("/api/problems/{problem_id}", response_model=ProblemResponse)
+def get_problem(problem_id: int, db: Session = Depends(get_db)):
+    problem = db.scalar(select(Problem).where(Problem.id == problem_id))
+    if not problem:
+        raise HTTPException(
+            status_code=404,
+            detail="Problem not found",
+        )
+    return problem
 
 @app.post(
     "/api/problems",
