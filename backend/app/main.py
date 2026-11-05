@@ -1,14 +1,15 @@
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import os
+import jwt
+import bcrypt
 from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
-import jwt
-import bcrypt
 
 from app.database import Base, engine, get_db
 from app.models import Problem, User
@@ -19,7 +20,6 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -27,6 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True, 
 )
+jwt_secret_key = os.environ.get("JWT_SECRET_KEY")
 
 def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
@@ -37,7 +38,7 @@ def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(
                             to_encode,
-                            "your_secret_key", 
+                            jwt_secret_key, 
                             algorithm="HS256"
                             )
     return encoded_jwt
@@ -52,10 +53,10 @@ def get_user_from_token(token: str):
     try:
         payload = jwt.decode(
             token, 
-            "your_secret_key", 
+            jwt_secret_key, 
             algorithms=["HS256"]
         )
-        email: str = payload.get("sub")
+        email = payload.get("sub")
         if email is None:
             return None
         return email
@@ -97,12 +98,23 @@ class UserResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-class loginResponse(BaseModel):
+class UserLogin(BaseModel):
+    email: str
+    password: str
+
+class LoginResponse(BaseModel):
     message: str
+
+class Topic(BaseModel):
+    id: int
+    name: str
+
+
 
 class ProblemCreate(BaseModel):
     title: str
     difficulty: str
+    external_url: str
 
 class ProblemResponse(BaseModel):
     id: int
@@ -136,9 +148,9 @@ def create_user(
     return new_user
 
 # might change the subject of the token to id instead of email, but for now, email is fine
-@app.post("/api/login", response_model=loginResponse)
+@app.post("/api/login", response_model=LoginResponse)
 def login_user(
-    user: UserCreate,
+    user: UserLogin,
     response: Response,
     db: Session = Depends(get_db),
 ):
@@ -179,6 +191,8 @@ def login_user(
 def logout_user(response: Response):
     response.delete_cookie(key="access_token", path="/")  
 
+
+
 @app.get("/api/problems", response_model=list[ProblemResponse])
 def list_problems(db: Session = Depends(get_db)):
     return db.scalars(select(Problem).order_by(Problem.id)).all()
@@ -215,6 +229,7 @@ def create_problem(
     new_problem = Problem(
         title=problem.title,
         difficulty=problem.difficulty,
+        external_url=problem.external_url
     )
 
     db.add(new_problem)

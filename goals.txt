@@ -49,3 +49,20 @@ Development plan
 5. Build progress views: totals and summaries by date, topic, and difficulty; connect the React dashboard to the API.
 6. Polish and deploy: validation and error handling, API documentation, containerized deployment, and setup instructions.
 Version-one finish line: a user can create an account, browse and filter problems, mark problems in progress or solved, add private notes, and see their progress reflected in the dashboard.
+
+
+from the home page you can learn about the site and log in, after logging in, the user will see a page of LC questions, (this might be replaced later by a dashboard of the users solved problems and notes)
+with some topic bar near the top that when a topic is clicked the page will be updated with random questions that have that topic attatched
+the page of LC questions can be random and will have pagination, so that no more than a 15 are being displayed at once
+can look like this:
+lc 235: topic, topic, topic (lists all topics assigned to problem), target time and space complexities, difficulty 
+lc 2876: topic, topic etc..
+lc 12: ...
+
+the users notes on a problem should not be displayed on this page, their notes will become visable when they click on a specific question if the notes exist,
+the notes section should be displayed by default when a problem is clicked on, if the user hasn't created any notes the notes section is there just blank
+so the user logs in and is routed to a page of questions in a numbered list, with topics attached as a description
+maybe implement target complexities for the user to see 
+
+problems will not have any progress indicator on them other than solved or not solved, the db defaults all problems as not solved
+the user will need to mark a problem as solved
