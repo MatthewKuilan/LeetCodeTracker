@@ -4,7 +4,7 @@ import csv
 import sys
 from pathlib import Path
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, inspect, select, text
 
 from app.database import Base, Session_local, engine
 from app.models import Problem, ProblemTopics, Topic
@@ -44,6 +44,18 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        problem_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("problems")
+        }
+        if "external_url" not in problem_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE problems "
+                    "ADD COLUMN external_url VARCHAR(200) NOT NULL DEFAULT ''"
+                )
+            )
 
     inserted = 0
     updated = 0
@@ -173,3 +185,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
