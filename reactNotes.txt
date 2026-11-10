@@ -1,0 +1,51 @@
+hooks: js function that allows funtional components to attach themselves to internal react features like state and lifestyle
+       tracking
+
+useState: manage local state variables, it returns the current state value and function to update it, automatically triggering 
+          UI re-render when the value changes
+
+useEffect: handles side effects like fetching data, manual DOM updates and setting up event subscriptions, replaces lifestyle 
+           methods like componentdidmount and componentwill mount
+
+
+useSearchParams: (hook) handles query params, storing the search? in the url (instead of component mem) creates URL state,
+                 allowing users to bookmark, refresh, and share pages without losing active filters
+
+component: a modular, self-contained piece of code that returns a user interface structure and encapsulates its own layout,
+           styling, and operational logic
+
+props: immutable configuration data passed down from a parent element to a child element to parameterize its visual appearence
+       or behavior
+
+state: a private data object managed interanlly to an element that tracks mutable information over time and triggers a selective
+       UI refresh whenever its value changes
+
+mounting: the initialization phase where the newly created structural unit is inserted into the browsers active DOM and rendered
+          on the viewport for the first time
+    
+updating: the phase where an existing on screen element recalculates user interface output and modifies the DOM because its 
+          internal memory or incoming parameters have changed
+
+unmounting: the final phase where an element is entirely purged from the DOM layout and its associated system memory is cleaned up
+
+at the bottom of a .tsx file we return a jsx element (or null) from a component function and exporting that component from the file
+outputs the UI structure, this tells react what HTML elements or other custom elements to render on the DOM 
+
+an export statement at the very bottom of a file (outside the functions) you can write an export statement. This returns the 
+code block to the rest of your application so other files can import and use it
+
+frontend initiates a submit event that the user create by attempting to log in for example, the frontend logic intercepts the click
+and transmits a network request (HTTP POST request for example) containing credentials to a specified webaddress (the endpoint)
+the backend server receives this request at the specified endpoint, triggers the internal log in function to validate credentails 
+against the DB and generates a security token or session
+the backend sends a success or failure response back accross the network to the frontend 
+frontend recieves that response and decides whether to redirect the user or display an error response
+
+think about components in the context of a dashboard, you're displaying multiple independent pieces of information
+you turn each thing you want displayed into it's own component so that they can get their own implementations and not interfere
+with one another
+breaking UI down into multiple subsections, one slow api response doesn't block the rest of the page
+a homepage for example can display static information and have a component that will get a live count of amount of users, 
+the homepage loads fast and does not wait for the count
+
+isolated failures: if one component fails we wont show an ugly screen with a 4xx error code, the user will still see some of the page

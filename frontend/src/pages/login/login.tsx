@@ -1,5 +1,7 @@
 import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import styles from './login.module.css'
+// import { useNavigate } from "react-router-dom"; for redirecting to dashboard after login 
 
 interface UserLogin {
     email: string
@@ -7,44 +9,91 @@ interface UserLogin {
 }
 
 export default function Login() {
+
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    // Reads the mode from URL search params
+    const mode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
+    const isSignup = mode === 'signup';
+
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
 
     const handleSubmit = async (e: React.SubmitEvent) => {
         e.preventDefault();
-    
-        const loginData: UserLogin = {email, password}
+
+        const credentials: UserLogin = {email, password}
 
         try {
-            const response = await fetch("/api/Login", {
+            if (isSignup) {
+                const signupResponse = await fetch("/api/signup", {
+                    method: "POST",
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(credentials),
+                });
+
+                const signupData = await signupResponse.json();
+
+                if (!signupResponse.ok) {
+                    throw new Error(signupData.detail || 'Something went wrong during signup');
+                }
+            }
+            
+            // Automatically log in the user (runs directly on login mode or right after successful signup)
+            const loginResponse = await fetch("/api/login", {
                 method: "POST",
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(loginData),
+                body: JSON.stringify(credentials), 
             });
-        
-            const data = await response.json()
+
+            const loginData = await loginResponse.json();  
+            
+            if (!loginResponse.ok) {
+                throw new Error(loginData.detail || 'Something went wrong during login');
+            }
+
+            console.log('Authentication successful:', loginData);
+            // if I add a dashboard, the redirect happens here, is currently redirecting to problems page
 
         } catch (error) {
-            console.error('Login Failed: ', error);
+            console.error('Authentication error:', error);
         }
     };
 
+    const toggleMode = () => {
+        // updates the URL query without page reload
+        setSearchParams({ mode: isSignup ? 'login' : 'signup' });
+    }
+
     return (
         <form onSubmit={handleSubmit} className={styles.formContainer}>
+            <h2>{isSignup ? 'Create an Account' : 'Welcome Back'}</h2>
             <input 
                 type='email'
                 value={email}
                 onChange={e => setEmail(e.target.value)}
+                placeholder='you@example.com'
                 required
             />
             <input
                 type='password'
                 value={password}
                 onChange={e => setPassword(e.target.value)}
+                placeholder='*********'
                 required
                 />
             <button type='submit' className={styles.submitButton}>
-                Log In
+                {isSignup ? 'Sign Up' : "Log In"}
+            </button>
+
+            <button
+                type='button'
+                onClick={toggleMode}
+                className={styles.toggleButton}
+            >
+                {isSignup 
+                    ? 'Already have an account? Log In'
+                    : "Don't have an account? Sign Up"}
             </button>
         </form>
     );

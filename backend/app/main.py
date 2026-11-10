@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
 from app.database import Base, engine, get_db
-from app.models import Problem, User
+from app.models import Problem, User, Topic
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -91,7 +91,7 @@ class UserCreate(BaseModel):
     email: str
     password: str
 
-class UserResponse(BaseModel):
+class UserCreationResponse(BaseModel):
     id: int
     email: str
     created_at: datetime
@@ -105,11 +105,11 @@ class UserLogin(BaseModel):
 class LoginResponse(BaseModel):
     message: str
 
-class Topic(BaseModel):
+class TopicResponse(BaseModel):
     id: int
     name: str
 
-
+    model_config = ConfigDict(from_attributes=True)
 
 class ProblemCreate(BaseModel):
     title: str
@@ -118,8 +118,13 @@ class ProblemCreate(BaseModel):
 
 class ProblemResponse(BaseModel):
     id: int
+    title: str
+    difficulty: str
     is_solved: bool
+    external_url: str
+    topics: list[TopicResponse]
 
+    # serialize from SQLAlchemy model attributes
     model_config = ConfigDict(from_attributes=True)
 
 @app.get("/health")
@@ -131,7 +136,7 @@ def database_health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
     return {"database": "connected"}
 
-@app.post("/api/users", response_model=UserResponse, status_code=201)
+@app.post("/api/signup", response_model=UserCreationResponse, status_code=201)
 def create_user(
     user: UserCreate,
     db: Session = Depends(get_db),
@@ -191,11 +196,28 @@ def login_user(
 def logout_user(response: Response):
     response.delete_cookie(key="access_token", path="/")  
 
+# db.scalars returns an unpacked object, otherwise it would return a tuple we would need to unpack 
+@app.get("/api/topics", response_model=list[TopicResponse])
+def list_topics(db: Session = Depends(get_db)):
+    return db.scalars(select(Topic).order_by(Topic.name)).all()
 
-
+# replace limit with pagination
 @app.get("/api/problems", response_model=list[ProblemResponse])
-def list_problems(db: Session = Depends(get_db)):
-    return db.scalars(select(Problem).order_by(Problem.id)).all()
+def list_problems(
+    topic: str | None = None,
+    difficulty: str | None = None,
+    db: Session = Depends(get_db)
+):
+    statement = select(Problem).order_by(Problem.id)
+    
+    if topic:
+        statement = statement.where(Problem.topics.any(Topic.name == topic))
+    if difficulty:
+        statement = statement.where(Problem.difficulty == difficulty)
+        
+    statement = statement.limit(10)
+    return db.scalars(statement).all()
+
 
 @app.get("/api/problems/{problem_id}", response_model=ProblemResponse)
 def get_problem(problem_id: int, db: Session = Depends(get_db)):
