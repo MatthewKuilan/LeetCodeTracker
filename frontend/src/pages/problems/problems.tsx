@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ProblemToolBar } from "../../components/ProblemToolBar";
 import { TopicBar } from "../../components/TopicBar";
@@ -31,7 +31,7 @@ export default function ProblemsPage() {
     pageSize: getPositiveInt(searchParams.get("page_size"), DEFAULT_PAGE_SIZE, 15),
   }), [searchParams]);
 
-  function updateParams(updates: Record<string, string | null>, resetPage = true) {
+  const updateParams = useCallback((updates: Record<string, string | null>, resetPage = true) => {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(updates)) {
       if (value === null || value === "") next.delete(key);
@@ -39,7 +39,7 @@ export default function ProblemsPage() {
     }
     if (resetPage) next.delete("page");
     setSearchParams(next);
-  }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -86,7 +86,7 @@ export default function ProblemsPage() {
   const totalPages = result ? Math.max(1, Math.ceil(result.total / filters.pageSize)) : 1;
   useEffect(() => {
     if (result && filters.page > totalPages) updateParams({ page: String(totalPages) }, false);
-  }, [result, filters.page, totalPages]);
+  }, [result, filters.page, totalPages, updateParams]);
 
   return (
     <main className={styles.page}>
@@ -99,6 +99,7 @@ export default function ProblemsPage() {
       {topicsError && <p className={styles.inlineError} role="alert">{topicsError}</p>}
       <TopicBar topics={topics} selectedTopic={filters.topic} loading={loading} onSelectTopic={(topic) => updateParams({ topic })} />
       <ProblemToolBar
+        key={filters.q}
         query={filters.q}
         difficulty={filters.difficulty as ProblemDifficulty | ""}
         sortBy={filters.sortBy as ProblemSortBy}

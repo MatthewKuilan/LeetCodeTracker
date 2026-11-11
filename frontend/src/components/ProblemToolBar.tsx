@@ -1,4 +1,4 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import type { ProblemDifficulty, ProblemSortBy, SortOrder } from "../types/problem";
 import styles from "./ProblemToolBar.module.css";
 
@@ -14,7 +14,6 @@ interface ProblemToolBarProps {
 
 export function ProblemToolBar({ query, difficulty, sortBy, sortOrder, onQueryChange, onDifficultyChange, onSortChange }: ProblemToolBarProps) {
   const [draftQuery, setDraftQuery] = useState(query);
-  useEffect(() => setDraftQuery(query), [query]);
 
   function submitSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();

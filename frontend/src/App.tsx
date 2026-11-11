@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import Login from "./pages/login";
-import Problems from "./pages/problems";
+import Login from "./pages/login/login";
+import Problems from "./pages/problems/problems";
 
 function App() {
   return (
