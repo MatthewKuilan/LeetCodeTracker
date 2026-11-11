@@ -1,9 +1,149 @@
-//owns selected topic, difficulty, and search text, and the current page; fetches data when the url changes?
-/* potenial components:
-    1. TopicBar: shows all topics, allows user to select one, and updates the url with the selected topic
-    2. problemToolBar: search, difficulty filter, sort controls
-    3. progressSumary: shows solved count
-    4. problemList and ProblemRow: display title, difficulty, topic tags, and solved status
-    5. pagination: previous/next or page buttons, plus the result count
-    6. problemDetails: shows the problem description, solution, and discussion
-*/
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ProblemToolBar } from "../../components/ProblemToolBar";
+import { TopicBar } from "../../components/TopicBar";
+import type { PaginatedProblems, Problem, ProblemDifficulty, ProblemSortBy, SortOrder, Topic } from "../../types/problem";
+import styles from "./problem.module.css";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const DEFAULT_PAGE_SIZE = 15;
+
+function getPositiveInt(value: string | null, fallback: number, maximum = Number.MAX_SAFE_INTEGER) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback;
+}
+
+export default function ProblemsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [topicsError, setTopicsError] = useState("");
+  const [result, setResult] = useState<PaginatedProblems | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const filters = useMemo(() => ({
+    topic: searchParams.get("topic") ?? "",
+    difficulty: searchParams.get("difficulty") ?? "",
+    q: searchParams.get("q") ?? "",
+    sortBy: searchParams.get("sort_by") === "difficulty" ? "difficulty" as const : "title" as const,
+    sortOrder: searchParams.get("sort_order") === "desc" ? "desc" as const : "asc" as const,
+    page: getPositiveInt(searchParams.get("page"), 1),
+    pageSize: getPositiveInt(searchParams.get("page_size"), DEFAULT_PAGE_SIZE, 15),
+  }), [searchParams]);
+
+  function updateParams(updates: Record<string, string | null>, resetPage = true) {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value === null || value === "") next.delete(key);
+      else next.set(key, value);
+    }
+    if (resetPage) next.delete("page");
+    setSearchParams(next);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadTopics() {
+      try {
+        const response = await fetch(`${API_URL}/api/topics`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load topics.");
+        setTopics(await response.json() as Topic[]);
+      } catch (cause) {
+        if (!controller.signal.aborted) setTopicsError(cause instanceof Error ? cause.message : "Could not load topics.");
+      }
+    }
+    void loadTopics();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadProblems() {
+      setLoading(true);
+      setError("");
+      const params = new URLSearchParams({
+        page: String(filters.page), page_size: String(filters.pageSize),
+        sort_by: filters.sortBy, sort_order: filters.sortOrder,
+      });
+      if (filters.topic) params.set("topic", filters.topic);
+      if (filters.difficulty) params.set("difficulty", filters.difficulty);
+      if (filters.q) params.set("q", filters.q);
+      try {
+        const response = await fetch(`${API_URL}/api/problems?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load problems. Please try again.");
+        const data = await response.json() as PaginatedProblems;
+        if (!controller.signal.aborted) setResult(data);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load problems.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadProblems();
+    return () => controller.abort();
+  }, [filters]);
+
+  const totalPages = result ? Math.max(1, Math.ceil(result.total / filters.pageSize)) : 1;
+  useEffect(() => {
+    if (result && filters.page > totalPages) updateParams({ page: String(totalPages) }, false);
+  }, [result, filters.page, totalPages]);
+
+  return (
+    <main className={styles.page}>
+      <header className={styles.pageHeader}>
+        <p className={styles.eyebrow}>PRACTICE LIBRARY</p>
+        <h1>Problems</h1>
+        <p className={styles.intro}>Find your next problem and keep your practice moving.</p>
+      </header>
+
+      {topicsError && <p className={styles.inlineError} role="alert">{topicsError}</p>}
+      <TopicBar topics={topics} selectedTopic={filters.topic} loading={loading} onSelectTopic={(topic) => updateParams({ topic })} />
+      <ProblemToolBar
+        query={filters.q}
+        difficulty={filters.difficulty as ProblemDifficulty | ""}
+        sortBy={filters.sortBy as ProblemSortBy}
+        sortOrder={filters.sortOrder as SortOrder}
+        onQueryChange={(q) => updateParams({ q })}
+        onDifficultyChange={(difficulty) => updateParams({ difficulty })}
+        onSortChange={(sortBy, sortOrder) => updateParams({ sort_by: sortBy, sort_order: sortOrder })}
+      />
+
+      <section className={styles.results} aria-live="polite" aria-busy={loading}>
+        <div className={styles.resultsHeader}>
+          <h2>{filters.topic || "All problems"}</h2>
+          {result && <span>{result.total.toLocaleString()} problems</span>}
+        </div>
+        {error ? <div className={styles.stateMessage} role="alert">{error}</div> : loading ? (
+          <div className={styles.stateMessage} role="status">Loading problems…</div>
+        ) : result?.items.length ? (
+          <ul className={styles.problemList}>
+            {result.items.map((problem: Problem) => (
+              <li key={problem.id} className={styles.problemRow}>
+                <div className={styles.problemMain}>
+                  <a className={styles.problemTitle} href={problem.external_url} target="_blank" rel="noreferrer">
+                    {problem.title}
+                  </a>
+                  <div className={styles.topicTags} aria-label="Problem topics">
+                    {problem.topics.map((topic) => <span key={topic.id} className={styles.tag}>{topic.name}</span>)}
+                  </div>
+                </div>
+                <div className={styles.problemMeta}>
+                  <span className={`${styles.difficulty} ${styles[problem.difficulty.toLowerCase()]}`}>{problem.difficulty}</span>
+                  <span className={problem.is_solved ? styles.solved : styles.unsolved}>{problem.is_solved ? "Solved" : "Not solved"}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <div className={styles.stateMessage}>No problems match these filters. Try changing your search.</div>}
+      </section>
+
+      {result && result.total > 0 && <nav className={styles.pagination} aria-label="Problem pages">
+        <span>Page {Math.min(filters.page, totalPages)} of {totalPages}</span>
+        <div className={styles.pageButtons}>
+          <button type="button" disabled={loading || filters.page <= 1} onClick={() => updateParams({ page: String(filters.page - 1) }, false)}>Previous</button>
+          <button type="button" disabled={loading || filters.page >= totalPages} onClick={() => updateParams({ page: String(filters.page + 1) }, false)}>Next</button>
+        </div>
+      </nav>}
+    </main>
+  );
+}

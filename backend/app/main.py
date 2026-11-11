@@ -4,10 +4,11 @@ from typing import Annotated
 import os
 import jwt
 import bcrypt
-from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie
+from typing import Literal
+from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, text
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
@@ -127,6 +128,12 @@ class ProblemResponse(BaseModel):
     # serialize from SQLAlchemy model attributes
     model_config = ConfigDict(from_attributes=True)
 
+class ProblemPageResponse(BaseModel):
+    items: list[ProblemResponse]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
@@ -202,21 +209,42 @@ def list_topics(db: Session = Depends(get_db)):
     return db.scalars(select(Topic).order_by(Topic.name)).all()
 
 # replace limit with pagination
-@app.get("/api/problems", response_model=list[ProblemResponse])
+@app.get("/api/problems", response_model=ProblemPageResponse)
 def list_problems(
     topic: str | None = None,
-    difficulty: str | None = None,
+    difficulty: Literal["Easy", "Medium", "Hard"] | None = None,
+    q: str | None = Query(default=None, min_length=1, max_length=100),
+    sort_by: Literal["title", "difficulty"] = "title", 
+    sort_order: Literal["asc", "desc"] = "asc",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=1, le=100),
     db: Session = Depends(get_db)
 ):
-    statement = select(Problem).order_by(Problem.id)
+    filters = []
     
     if topic:
-        statement = statement.where(Problem.topics.any(Topic.name == topic))
+        filters.append(Problem.topics.any(Topic.name == topic))
     if difficulty:
-        statement = statement.where(Problem.difficulty == difficulty)
-        
-    statement = statement.limit(10)
-    return db.scalars(statement).all()
+        filters.append(Problem.difficulty == difficulty)
+    if q:
+        filters.append(Problem.title.ilike(f"%{q}%"))
+
+    total = db.scalar(select(func.count(Problem.id)).where(*filters)) or 0
+    sort_column = Problem.title if sort_by == "title" else Problem.difficulty
+    ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
+    statement = (
+        select(Problem)
+        .where(*filters)
+        .order_by(ordering, Problem.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return {
+        "items": db.scalars(statement).all(),
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 @app.get("/api/problems/{problem_id}", response_model=ProblemResponse)
