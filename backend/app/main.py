@@ -9,11 +9,12 @@ from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie, Q
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
 from app.database import Base, engine, get_db
-from app.models import Problem, User, Topic
+from app.models import Problem, User, Topic, Note
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -49,7 +50,7 @@ def hash_password(password: str) -> str:
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
 
-# might change the subject to id instead of email, but for now, email is fine, add actual secret key to config file or env variable
+# might change the subject to id instead of email
 def get_user_from_token(token: str):
     try:
         payload = jwt.decode(
@@ -64,7 +65,7 @@ def get_user_from_token(token: str):
     except jwt.PyJWTError:
         return None
 
-# might change the subject to id instead of email, but for now, email is fine
+# might change the subject to id instead of email
 def get_current_user(
         access_token: Annotated[str | None, Cookie()] = None,
         db: Session = Depends(get_db)
@@ -82,8 +83,16 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication credentials",
         )
-    return db.scalar(select(User).where(User.email == user))
+    
+    email = db.scalar(select(User).where(User.email == user))
+    
+    if email is None:
+        raise HTTPException(status_code=401, detail="email not found")
+   
+    return email
 
+# pydantic shcemas: python classes that define the shape and validation rules for the data sent to and returned 
+#                   from the FastAPI endpoints, not DB tables, the sqlAlchemy models define the tables
 class Token(BaseModel):
     token: str
     token_type: str
@@ -92,6 +101,15 @@ class UserCreate(BaseModel):
     email: str
     password: str
 
+class UserLogin(BaseModel):
+    email: str
+    password: str
+
+class ProblemCreate(BaseModel):
+    title: str
+    difficulty: str
+    external_url: str
+
 class UserCreationResponse(BaseModel):
     id: int
     email: str
@@ -99,9 +117,16 @@ class UserCreationResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-class UserLogin(BaseModel):
-    email: str
-    password: str
+class NoteCreate(BaseModel):
+    content: str
+
+class NoteResponse(BaseModel):
+    id: int
+    content: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 class LoginResponse(BaseModel):
     message: str
@@ -111,11 +136,6 @@ class TopicResponse(BaseModel):
     name: str
 
     model_config = ConfigDict(from_attributes=True)
-
-class ProblemCreate(BaseModel):
-    title: str
-    difficulty: str
-    external_url: str
 
 class ProblemResponse(BaseModel):
     id: int
@@ -133,6 +153,9 @@ class ProblemPageResponse(BaseModel):
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
+
+class NoteUpdate(BaseModel):
+    content: str
 
 @app.get("/health")
 def health_check():
@@ -159,7 +182,7 @@ def create_user(
 
     return new_user
 
-# might change the subject of the token to id instead of email, but for now, email is fine
+# might change the subject of the token to id instead of email
 @app.post("/api/login", response_model=LoginResponse)
 def login_user(
     user: UserLogin,
@@ -208,7 +231,6 @@ def logout_user(response: Response):
 def list_topics(db: Session = Depends(get_db)):
     return db.scalars(select(Topic).order_by(Topic.name)).all()
 
-# replace limit with pagination
 @app.get("/api/problems", response_model=ProblemPageResponse)
 def list_problems(
     topic: str | None = None,
@@ -287,3 +309,121 @@ def create_problem(
     db.refresh(new_problem)
 
     return new_problem
+
+# should just return a single note if it exists
+@app.get(
+    "/api/problems/{problem_id}/notes", 
+    response_model=NoteResponse,
+)
+def get_notes(
+    problem_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    problem = db.scalar(
+        select(Problem).where(Problem.id == problem_id)
+    )
+
+    if problem is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+
+    note = db.scalar(
+        select(Note).where(
+            Note.problem_id == problem_id,
+            Note.user_id == current_user.id,
+        )
+    )
+
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    return note
+
+# needs to verify the problem exists
+@app.post(
+    "/api/problems/{problem_id}/notes", 
+    response_model=NoteResponse,
+    status_code=201
+)
+def create_problem_note(
+    problem_id: int,
+    note_data: NoteCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    problem = db.scalar(
+        select(Problem).where(Problem.id == problem_id)
+    )
+
+    if problem is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+
+    existing_note = db.scalar(
+        select(Note).where(
+            Note.problem_id == problem_id,
+            Note.user_id == current_user.id,
+        )
+    )
+    if existing_note is not None:
+        raise HTTPException(status_code=409, detail="A note already exists for this problem")
+
+    note = Note(
+        content=note_data.content,
+        user_id=current_user.id,
+        problem_id=problem_id,
+    )
+    db.add(note)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A note already exists for this problem",
+        ) from exc
+    db.refresh(note)
+
+    return note
+
+# need to verify the problem exists
+@app.put(
+    "/api/problems/{problem_id}/notes",
+    response_model=NoteResponse
+)
+def update_problem_note(
+    problem_id: int,
+    note_data: NoteUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    pass
+
+# needs to verify the problem exists
+@app.delete(
+    "/api/problems/{problem_id}/notes",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_problem_note(
+    problem_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    problem = db.scalar(
+        select(Problem).where(Problem.id == problem_id)
+    )
+
+    if problem is None:
+        raise HTTPException(status_code=404, detail="Problem does not exist")
+
+    note = db.scalar(
+        select(Note).where(
+            Note.problem_id == problem_id,
+            Note.user_id == current_user.id,
+        )
+    )
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    db.delete(note)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
