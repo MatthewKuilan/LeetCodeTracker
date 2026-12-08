@@ -7,9 +7,9 @@ import bcrypt
 from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
@@ -33,16 +33,19 @@ jwt_secret_key = os.environ.get("JWT_SECRET_KEY")
 
 def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
-    if expires_delta:
+    
+    if expires_delta is not None:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    
     to_encode.update({"exp": expire})
+    
     encoded_jwt = jwt.encode(
-                            to_encode,
-                            jwt_secret_key, 
-                            algorithm="HS256"
-                            )
+                    to_encode,
+                    jwt_secret_key, 
+                    algorithm="HS256"
+                )
     return encoded_jwt
 
 def hash_password(password: str) -> str:
@@ -58,7 +61,7 @@ def get_user_from_token(token: str):
             jwt_secret_key, 
             algorithms=["HS256"]
         )
-        email = payload.get("sub")
+        email = payload.get("sub")   
         if email is None:
             return None
         return email
@@ -98,11 +101,11 @@ class Token(BaseModel):
     token_type: str
 
 class UserCreate(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 class UserLogin(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 class ProblemCreate(BaseModel):
@@ -110,7 +113,7 @@ class ProblemCreate(BaseModel):
     difficulty: str
     external_url: str
 
-class UserCreationResponse(BaseModel):
+class UserResponse(BaseModel):
     id: int
     email: str
     created_at: datetime
@@ -166,21 +169,34 @@ def database_health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
     return {"database": "connected"}
 
-@app.post("/api/signup", response_model=UserCreationResponse, status_code=201)
+@app.post("/api/signup", response_model=UserResponse, status_code=201)
 def create_user(
     user: UserCreate,
     db: Session = Depends(get_db),
 ):
+    
     new_user = User(
         email=user.email,
         password_hash=hash_password(user.password),
     )
 
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-
-    return new_user
+    try:
+        db.commit()
+        db.refresh(new_user)
+        return new_user
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, 
+            detail="A user with this email already exists"
+            )
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
+            detail="Database error occured"
+            )
 
 # might change the subject of the token to id instead of email
 @app.post("/api/login", response_model=LoginResponse)
@@ -207,7 +223,7 @@ def login_user(
 
     token_expires = timedelta(minutes=30)
     token = create_token(
-        data={"sub": existing_user.email}, expires_delta=token_expires
+        data={"sub": str(existing_user.id)}, expires_delta=token_expires
     )
 
     response.set_cookie(
@@ -222,6 +238,13 @@ def login_user(
 
     return {"message": "Login successful"}
 
+# giving frontend a way to check whether the cookie represents a valid session after a refresh
+@app.get("/api/me", response_model=UserResponse)
+def verify_session(
+    current_user: User = Depends(get_current_user)
+):
+    return current_user
+    
 @app.post("/api/logout", status_code=200)
 def logout_user(response: Response):
     response.delete_cookie(key="access_token", path="/")  
@@ -392,11 +415,32 @@ def create_problem_note(
 )
 def update_problem_note(
     problem_id: int,
-    note_data: NoteUpdate,
+    note_content: NoteUpdate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    pass
+    problem = db.scalar(
+        select(Problem).where(Problem.id == problem_id)
+    )
+
+    if problem is None:
+        raise HTTPException(status_code=404, detail="Problem does not exist")
+
+    note = db.scalar(
+        select(Note).where(
+            Note.problem_id == problem_id,
+            Note.user_id == current_user.id
+        )
+    )
+
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note does not exist")
+
+    if "content" in note_content.model_dump():
+        note.content = note_content.content
+
+    db.commit()
+    db.refresh(note)
 
 # needs to verify the problem exists
 @app.delete(
