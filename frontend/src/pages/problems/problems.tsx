@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ProblemNotes } from "../../components/ProblemNotes";
 import { ProblemToolBar } from "../../components/ProblemToolBar";
 import { TopicBar } from "../../components/TopicBar";
 import type { PaginatedProblems, Problem, ProblemDifficulty, ProblemSortBy, SortOrder, Topic } from "../../types/problem";
@@ -17,9 +18,11 @@ export default function ProblemsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [topicsError, setTopicsError] = useState("");
+  // problems stored here, the page renders each result from result.items
   const [result, setResult] = useState<PaginatedProblems | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activeNotesProblemId, setActiveNotesProblemId] = useState<number | null>(null);
 
   const filters = useMemo(() => ({
     topic: searchParams.get("topic") ?? "",
@@ -121,13 +124,36 @@ export default function ProblemsPage() {
             {result.items.map((problem: Problem) => (
               <li key={problem.id} className={styles.problemRow}>
                 <div className={styles.problemMain}>
-                  <a className={styles.problemTitle} href={problem.external_url} target="_blank" rel="noreferrer">
+                  <a 
+                    className={styles.problemTitle} 
+                    href={problem.external_url} 
+                    target="_blank" rel="noreferrer"
+                  >
                     {problem.title}
                   </a>
+                  <button
+                    type="button"
+                    aria-expanded={activeNotesProblemId === problem.id}
+                    aria-controls={`problem-notes-${problem.id}`}
+                    onClick={() => setActiveNotesProblemId((current) => current === problem.id ? null : problem.id)}
+                  >
+                    {activeNotesProblemId === problem.id ? "Close notes" : "Notes"}
+                  </button>
                   <div className={styles.topicTags} aria-label="Problem topics">
-                    {problem.topics.map((topic) => <span key={topic.id} className={styles.tag}>{topic.name}</span>)}
+                    {problem.topics.map((topic) => (
+                      <span key={topic.id} className={styles.tag}>{
+                        topic.name}
+                      </span>
+                    ))}
                   </div>
+                  {activeNotesProblemId === problem.id && (
+                    <div id={`problem-notes-${problem.id}`}>
+                      <ProblemNotes problemId={problem.id} />
+                    </div>
+                  )}
+
                 </div>
+
                 <div className={styles.problemMeta}>
                   <span className={`${styles.difficulty} ${styles[problem.difficulty.toLowerCase()]}`}>{problem.difficulty}</span>
                   <span className={problem.is_solved ? styles.solved : styles.unsolved}>{problem.is_solved ? "Solved" : "Not solved"}</span>

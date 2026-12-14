@@ -53,7 +53,7 @@ def hash_password(password: str) -> str:
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
 
-# might change the subject to id instead of email
+# subject of token is id, changed this function to return use id
 def get_user_from_token(token: str):
     try:
         payload = jwt.decode(
@@ -61,38 +61,12 @@ def get_user_from_token(token: str):
             jwt_secret_key, 
             algorithms=["HS256"]
         )
-        email = payload.get("sub")   
-        if email is None:
+        id = payload.get("sub") 
+        if id is None:
             return None
-        return email
+        return id
     except jwt.PyJWTError:
         return None
-
-# might change the subject to id instead of email
-def get_current_user(
-        access_token: Annotated[str | None, Cookie()] = None,
-        db: Session = Depends(get_db)
-    ):
-
-    if access_token is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authentication credentials",
-        )
-    user = get_user_from_token(access_token)
-
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
-        )
-    
-    email = db.scalar(select(User).where(User.email == user))
-    
-    if email is None:
-        raise HTTPException(status_code=401, detail="email not found")
-   
-    return email
 
 # pydantic shcemas: python classes that define the shape and validation rules for the data sent to and returned 
 #                   from the FastAPI endpoints, not DB tables, the sqlAlchemy models define the tables
@@ -198,7 +172,7 @@ def create_user(
             detail="Database error occured"
             )
 
-# might change the subject of the token to id instead of email
+# i think email is correct here, 
 @app.post("/api/login", response_model=LoginResponse)
 def login_user(
     user: UserLogin,
@@ -223,7 +197,7 @@ def login_user(
 
     token_expires = timedelta(minutes=30)
     token = create_token(
-        data={"sub": str(existing_user.id)}, expires_delta=token_expires
+        data={"sub": int(existing_user.id)}, expires_delta=token_expires
     )
 
     response.set_cookie(
@@ -240,9 +214,29 @@ def login_user(
 
 # giving frontend a way to check whether the cookie represents a valid session after a refresh
 @app.get("/api/me", response_model=UserResponse)
-def verify_session(
-    current_user: User = Depends(get_current_user)
-):
+def get_current_user(
+        access_token: Annotated[str | None, Cookie()] = None,
+        db: Session = Depends(get_db)
+    ):
+
+    if access_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authentication credentials",
+        )
+    user_id = get_user_from_token(access_token)
+
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication credentials",
+        )
+    
+    current_user = db.scalar(select(User).where(User.id == user_id))
+    
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="User ID not found")
+   
     return current_user
     
 @app.post("/api/logout", status_code=200)
@@ -250,6 +244,7 @@ def logout_user(response: Response):
     response.delete_cookie(key="access_token", path="/")  
 
 # db.scalars returns an unpacked object, otherwise it would return a tuple we would need to unpack 
+# used by topicBar component
 @app.get("/api/topics", response_model=list[TopicResponse])
 def list_topics(db: Session = Depends(get_db)):
     return db.scalars(select(Topic).order_by(Topic.name)).all()
@@ -336,13 +331,13 @@ def create_problem(
 # should just return a single note if it exists
 @app.get(
     "/api/problems/{problem_id}/notes", 
-    response_model=NoteResponse,
+    response_model=NoteResponse | None,
 )
 def get_notes(
     problem_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
-):
+) -> Note | None:
     problem = db.scalar(
         select(Problem).where(Problem.id == problem_id)
     )
@@ -356,9 +351,6 @@ def get_notes(
             Note.user_id == current_user.id,
         )
     )
-
-    if note is None:
-        raise HTTPException(status_code=404, detail="Note not found")
 
     return note
 
@@ -408,7 +400,6 @@ def create_problem_note(
 
     return note
 
-# need to verify the problem exists
 @app.put(
     "/api/problems/{problem_id}/notes",
     response_model=NoteResponse
@@ -439,8 +430,17 @@ def update_problem_note(
     if "content" in note_content.model_dump():
         note.content = note_content.content
 
-    db.commit()
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500, 
+            detail="Internal server error"
+            ) from exc
     db.refresh(note)
+
+    return note
 
 # needs to verify the problem exists
 @app.delete(
@@ -469,5 +469,13 @@ def delete_problem_note(
         raise HTTPException(status_code=404, detail="Note not found")
 
     db.delete(note)
-    db.commit()
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server error"
+            ) from exc
+    
     return Response(status_code=status.HTTP_204_NO_CONTENT)

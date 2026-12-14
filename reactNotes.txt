@@ -17,8 +17,10 @@ component: a modular, self-contained piece of code that returns a user interface
 props: immutable configuration data passed down from a parent element to a child element to parameterize its visual appearence
        or behavior (passing data from parent component to child components) 
 
-state: a private data object managed interanlly to an element that tracks mutable information over time and triggers a selective
-       UI refresh whenever its value changes
+State: Data managed internally by a component that tracks changing information over time and triggers a UI re-render whenever its value updates.
+• Is it "a state" or "stateful"? A component that owns and manages state is called stateful (while a component without state is stateless).
+• Does updating the Virtual DOM make something state? No. State is the data that triggers a re-render. 
+       A component can also update its Virtual DOM output without owning state—for example, when its props change or its parent re-renders.
 
 mounting: the initialization phase where the newly created structural unit is inserted into the browsers active DOM and rendered
           on the viewport for the first time
