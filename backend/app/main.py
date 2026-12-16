@@ -13,12 +13,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
-from app.database import Base, engine, get_db
+from app.database import get_db, prepare_database
 from app.models import Problem, User, Topic, Note, UserProblemProgress
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    prepare_database()
     yield
 
 app = FastAPI(lifespan=lifespan)

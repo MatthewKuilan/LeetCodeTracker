@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, inspect, select, text
 
-from app.database import Base, Session_local, engine
+from app.database import Session_local, engine, prepare_database
 from app.models import Problem, ProblemTopics, Topic
 
 
@@ -43,7 +43,7 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
     if not csv_path.is_file():
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
-    Base.metadata.create_all(bind=engine)
+    prepare_database()
     with engine.begin() as connection:
         problem_columns = {
             column["name"]
@@ -102,7 +102,6 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
                         title=title,
                         difficulty=difficulty,
                         external_url=f"https://leetcode.com/problems/{slug}/",
-                        is_solved=False,
                     )
                     db.add(problem)
                     db.flush()

@@ -41,9 +41,6 @@ class Problem(Base):
     title: Mapped[str] = mapped_column(String(200), unique=True)
     difficulty: Mapped[str] = mapped_column(String(20))
     external_url: Mapped[str] = mapped_column(String(200))
-    # Retained for compatibility with existing databases; API progress is stored
-    # per user in UserProblemProgress instead of using this shared value.
-    is_solved: Mapped[bool] = mapped_column(Boolean, default=False)
 
     topics: Mapped[list[Topic]] = relationship(
         secondary="problem_topics",
