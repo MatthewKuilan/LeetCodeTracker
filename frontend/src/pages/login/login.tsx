@@ -1,5 +1,6 @@
 import { useState, type SubmitEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 import styles from './login.module.css'
 
 interface UserLogin {
@@ -13,6 +14,7 @@ export default function Login() {
 
     const [searchParams, setSearchParams] = useSearchParams();
     const navigate = useNavigate();
+    const { refreshUser } = useAuth();
 
     // Reads the mode from URL search params
     const mode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
@@ -57,6 +59,11 @@ export default function Login() {
                 throw new Error(loginData.detail || 'Something went wrong during login');
             }
 
+            const currentUser = await refreshUser();
+            if (!currentUser) {
+                throw new Error('Login succeeded, but the session could not be verified');
+            }
+
             navigate('/problems');
 
         } catch (error) {
@@ -86,6 +93,7 @@ export default function Login() {
                 onChange={e => setPassword(e.target.value)}
                 placeholder='*********'
                 required
+                minLength={isSignup ? 8 : undefined}
                 />
             <button type='submit' className={styles.submitButton}>
                 {isSignup ? 'Sign Up' : "Log In"}

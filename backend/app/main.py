@@ -7,14 +7,14 @@ import bcrypt
 from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, EmailStr
-from sqlalchemy import func, select, text
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from sqlalchemy import and_, case, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
 from app.database import Base, engine, get_db
-from app.models import Problem, User, Topic, Note
+from app.models import Problem, User, Topic, Note, UserProblemProgress
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -22,14 +22,28 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
+app_environment = os.environ.get("APP_ENV", "development").lower()
+if app_environment not in {"development", "production"}:
+    raise RuntimeError("APP_ENV must be 'development' or 'production'.")
+cookie_samesite = os.environ.get("COOKIE_SAMESITE", "lax").lower()
+if cookie_samesite not in {"lax", "strict", "none"}:
+    raise RuntimeError("COOKIE_SAMESITE must be 'lax', 'strict', or 'none'.")
+cookie_secure = app_environment == "production" or cookie_samesite == "none"
+frontend_origins = [
+    origin.strip()
+    for origin in os.environ.get("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=frontend_origins,
     allow_methods=["*"],
     allow_headers=["*"],
     allow_credentials=True, 
 )
 jwt_secret_key = os.environ.get("JWT_SECRET_KEY")
+if not jwt_secret_key or len(jwt_secret_key.encode("utf-8")) < 32:
+    raise RuntimeError("JWT_SECRET_KEY must contain at least 32 bytes of random secret data.")
 
 def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
@@ -53,19 +67,25 @@ def hash_password(password: str) -> str:
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
 
-# subject of token is id, changed this function to return use id
-def get_user_from_token(token: str):
+
+def validate_bcrypt_password_length(password: str) -> str:
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must be no longer than 72 UTF-8 bytes.")
+    return password
+
+# The JWT subject is a string; this helper validates it and returns the database ID.
+def get_user_from_token(token: str) -> int | None:
     try:
         payload = jwt.decode(
             token, 
             jwt_secret_key, 
             algorithms=["HS256"]
         )
-        id = payload.get("sub") 
-        if id is None:
+        subject = payload.get("sub")
+        if not isinstance(subject, str) or not subject.isdecimal():
             return None
-        return id
-    except jwt.PyJWTError:
+        return int(subject)
+    except (jwt.PyJWTError, ValueError):
         return None
 
 # pydantic shcemas: python classes that define the shape and validation rules for the data sent to and returned 
@@ -76,16 +96,21 @@ class Token(BaseModel):
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def check_password_length(cls, value: str) -> str:
+        return validate_bcrypt_password_length(value)
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1)
 
-class ProblemCreate(BaseModel):
-    title: str
-    difficulty: str
-    external_url: str
+    @field_validator("password")
+    @classmethod
+    def check_password_length(cls, value: str) -> str:
+        return validate_bcrypt_password_length(value)
 
 class UserResponse(BaseModel):
     id: int
@@ -99,7 +124,7 @@ class NoteCreate(BaseModel):
 
 class NoteResponse(BaseModel):
     id: int
-    content: str
+    content: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -133,6 +158,28 @@ class ProblemPageResponse(BaseModel):
 
 class NoteUpdate(BaseModel):
     content: str
+
+class ProblemProgressUpdate(BaseModel):
+    is_solved: bool
+
+class ProblemProgressResponse(BaseModel):
+    problem_id: int
+    is_solved: bool
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+def problem_response(problem: Problem, is_solved: bool) -> dict:
+    """Build the API representation with the requesting user's solved state."""
+    return {
+        "id": problem.id,
+        "title": problem.title,
+        "difficulty": problem.difficulty,
+        "is_solved": is_solved,
+        "external_url": problem.external_url,
+        "topics": problem.topics,
+    }
 
 @app.get("/health")
 def health_check():
@@ -197,27 +244,26 @@ def login_user(
 
     token_expires = timedelta(minutes=30)
     token = create_token(
-        data={"sub": int(existing_user.id)}, expires_delta=token_expires
+        data={"sub": str(existing_user.id)}, expires_delta=token_expires
     )
 
     response.set_cookie(
         key="access_token",
         value=token,
         httponly=True,
-        secure=False,  # Set to True in production with HTTPS
-        samesite="lax",
+        secure=cookie_secure,
+        samesite=cookie_samesite,
         max_age=1800,
         path="/"
     )
 
     return {"message": "Login successful"}
 
-# giving frontend a way to check whether the cookie represents a valid session after a refresh
-@app.get("/api/me", response_model=UserResponse)
+# Reusable dependency: validate the cookie and load the corresponding database user.
 def get_current_user(
         access_token: Annotated[str | None, Cookie()] = None,
         db: Session = Depends(get_db)
-    ):
+    ) -> User:
 
     if access_token is None:
         raise HTTPException(
@@ -238,15 +284,30 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User ID not found")
    
     return current_user
-    
+
+# Return the authenticated user's public profile for frontend session checks.
+@app.get("/api/me", response_model=UserResponse)
+def verify_session(current_user: User = Depends(get_current_user)):
+    return current_user
+
 @app.post("/api/logout", status_code=200)
 def logout_user(response: Response):
-    response.delete_cookie(key="access_token", path="/")  
+    response.delete_cookie(
+        key="access_token",
+        path="/",
+        httponly=True,
+        secure=cookie_secure,
+        samesite=cookie_samesite,
+    )
+    return {"message": "Logged out"}
 
 # db.scalars returns an unpacked object, otherwise it would return a tuple we would need to unpack 
 # used by topicBar component
 @app.get("/api/topics", response_model=list[TopicResponse])
-def list_topics(db: Session = Depends(get_db)):
+def list_topics(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     return db.scalars(select(Topic).order_by(Topic.name)).all()
 
 @app.get("/api/problems", response_model=ProblemPageResponse)
@@ -258,7 +319,8 @@ def list_problems(
     sort_order: Literal["asc", "desc"] = "asc",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=15, ge=1, le=100),
-    db: Session = Depends(get_db)
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     filters = []
     
@@ -271,16 +333,35 @@ def list_problems(
 
     total = db.scalar(select(func.count(Problem.id)).where(*filters)) or 0
     sort_column = Problem.title if sort_by == "title" else Problem.difficulty
-    ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
+    if sort_by == "difficulty":
+        difficulty_order = {"Easy": 1, "Medium": 2, "Hard": 3}
+        ordering = (
+            case(difficulty_order, value=Problem.difficulty)
+            if sort_order == "asc"
+            else case(difficulty_order, value=Problem.difficulty).desc()
+        )
+    else:
+        ordering = sort_column.asc() if sort_order == "asc" else sort_column.desc()
     statement = (
-        select(Problem)
+        select(
+            Problem,
+            func.coalesce(UserProblemProgress.is_solved, False).label("is_solved"),
+        )
+        .outerjoin(
+            UserProblemProgress,
+            and_(
+                UserProblemProgress.problem_id == Problem.id,
+                UserProblemProgress.user_id == current_user.id,
+            ),
+        )
         .where(*filters)
         .order_by(ordering, Problem.id.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
+    rows = db.execute(statement).all()
     return {
-        "items": db.scalars(statement).all(),
+        "items": [problem_response(problem, is_solved) for problem, is_solved in rows],
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -288,45 +369,65 @@ def list_problems(
 
 
 @app.get("/api/problems/{problem_id}", response_model=ProblemResponse)
-def get_problem(problem_id: int, db: Session = Depends(get_db)):
+def get_problem(
+    problem_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     problem = db.scalar(select(Problem).where(Problem.id == problem_id))
     if not problem:
         raise HTTPException(
             status_code=404,
             detail="Problem not found",
         )
-    return problem
+    is_solved = db.scalar(
+        select(UserProblemProgress.is_solved).where(
+            UserProblemProgress.problem_id == problem_id,
+            UserProblemProgress.user_id == current_user.id,
+        )
+    ) or False
+    return problem_response(problem, is_solved)
 
-@app.post(
-    "/api/problems",
-    response_model=ProblemResponse,
-    status_code=201,
+
+@app.put(
+    "/api/problems/{problem_id}/progress",
+    response_model=ProblemProgressResponse,
 )
-def create_problem(
-    problem:ProblemCreate,
+def update_problem_progress(
+    problem_id: int,
+    progress_data: ProblemProgressUpdate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    existing = db.scalar(
-        select(Problem).where(Problem.title == problem.title)
-    )
+    problem = db.scalar(select(Problem).where(Problem.id == problem_id))
+    if problem is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
 
-    if existing:
+    progress = db.get(UserProblemProgress, (current_user.id, problem_id))
+    if progress is None:
+        progress = UserProblemProgress(
+            user_id=current_user.id,
+            problem_id=problem_id,
+            is_solved=progress_data.is_solved,
+        )
+        db.add(progress)
+    else:
+        progress.is_solved = progress_data.is_solved
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
         raise HTTPException(
             status_code=409,
-            detail="Problem with this title already exists",
-        )
+            detail="Progress changed concurrently; retry the update.",
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Database error") from exc
 
-    new_problem = Problem(
-        title=problem.title,
-        difficulty=problem.difficulty,
-        external_url=problem.external_url
-    )
-
-    db.add(new_problem)
-    db.commit()
-    db.refresh(new_problem)
-
-    return new_problem
+    db.refresh(progress)
+    return progress
 
 # should just return a single note if it exists
 @app.get(

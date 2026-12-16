@@ -1,4 +1,5 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useNavigate } from "react-router-dom";
 
 // Use the configured API host when provided; default to the local FastAPI server.
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -7,7 +8,7 @@ const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 // The GET endpoint itself can also return null when this user has no note yet.
 interface NoteResponse {
   id: number;
-  content: string;
+  content: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -15,6 +16,8 @@ interface NoteResponse {
 // The parent passes the ID of the problem whose row opened this editor.
 interface ProblemNotesProps {
   problemId: number;
+  draft: string | undefined;
+  onDraftChange: (problemId: number, draft: string) => void;
 }
 
 // Prefer the backend's error detail when available, with a readable fallback
@@ -27,11 +30,12 @@ async function getErrorDetail(response: Response, fallback: string) {
 }
 
 // Editor for the current user's note attached to one problem.
-export function ProblemNotes({ problemId }: ProblemNotesProps) {
+export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesProps) {
+  const navigate = useNavigate();
   // Saved note is null when GET reports that no note exists yet.
   const [note, setNote] = useState<NoteResponse | null>(null);
-  // Text currently shown in the textarea; it may differ from the saved note.
-  const [draft, setDraft] = useState("");
+  // Remember whether the parent already has unsaved text for this problem.
+  const hasParentDraft = useRef(draft !== undefined);
   // Controls the initial GET request and its loading message.
   const [loading, setLoading] = useState(true);
   // A load failure prevents editing because we don't know whether a note exists.
@@ -58,6 +62,10 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
           signal: controller.signal,
         });
 
+        if (response.status === 401) {
+          navigate("/login", { replace: true });
+          throw new Error("Your session expired. Please sign in again.");
+        }
         if (!response.ok) {
           throw new Error(await getErrorDetail(response, "Could not load this note."));
         }
@@ -65,9 +73,12 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
         // A successful GET returns either a NoteResponse or JSON null.
         const data = await response.json() as NoteResponse | null;
         if (!controller.signal.aborted) {
-          // Keep both the saved record and the editable text in state.
+        // Keep the saved record, and initialize the parent draft only on first open.
           setNote(data);
-          setDraft(data?.content ?? "");
+          if (!hasParentDraft.current) {
+            onDraftChange(problemId, data?.content ?? "");
+            hasParentDraft.current = true;
+          }
         }
       } catch (cause) {
         // Ignore aborts; display other network or API failures.
@@ -82,7 +93,7 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
     // Start the request without making the effect itself asynchronous.
     void loadNote();
     return () => controller.abort();
-  }, [problemId]);
+  }, [problemId, onDraftChange, navigate]);
 
   // Create a note when none is saved; otherwise update the existing note.
   async function saveNote(event: SubmitEvent<HTMLFormElement>) {
@@ -93,7 +104,8 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
     setStatusMessage("");
 
     // Whitespace-only text is not useful as a note; deletion has its own action.
-    if (!draft.trim()) {
+    const noteText = draft ?? "";
+    if (!noteText.trim()) {
       setError("Enter some note text before saving. Delete the note if you want to remove it.");
       return;
     }
@@ -105,9 +117,13 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
         method: note ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ content: draft }),
+        body: JSON.stringify({ content: noteText }),
       });
 
+      if (response.status === 401) {
+        navigate("/login", { replace: true });
+        throw new Error("Your session expired. Please sign in again.");
+      }
       if (!response.ok) {
         throw new Error(await getErrorDetail(response, "Could not save this note."));
       }
@@ -115,7 +131,7 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
       // Store the server's saved representation, including its generated ID/timestamps.
       const savedNote = await response.json() as NoteResponse;
       setNote(savedNote);
-      setDraft(savedNote.content);
+      onDraftChange(problemId, savedNote.content ?? "");
       setStatusMessage("Note saved.");
     } catch (cause) {
       // Keep the draft intact so the user can retry after an error.
@@ -141,13 +157,17 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
         credentials: "include",
       });
 
+      if (response.status === 401) {
+        navigate("/login", { replace: true });
+        throw new Error("Your session expired. Please sign in again.");
+      }
       if (!response.ok) {
         throw new Error(await getErrorDetail(response, "Could not delete this note."));
       }
 
       // Clear the saved-note state and textarea after the server confirms deletion.
       setNote(null);
-      setDraft("");
+      onDraftChange(problemId, "");
       setStatusMessage("Note deleted.");
     } catch (cause) {
       // Leave the note and draft visible so the user can retry.
@@ -175,8 +195,8 @@ export function ProblemNotes({ problemId }: ProblemNotesProps) {
           {/* Controlled input: draft state drives the value and locks during requests. */}
           <textarea
             id={`problem-note-${problemId}`}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            value={draft ?? ""}
+            onChange={(event) => onDraftChange(problemId, event.target.value)}
             disabled={busy}
             rows={5}
             placeholder="Write your approach, hints, or things to review…"

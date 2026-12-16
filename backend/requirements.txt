@@ -4,3 +4,5 @@ sqlalchemy>=2.0
 psycopg[binary]
 PyJWT==2.15.1
 bcrypt==5.0.0
+email-validator
+# pydantic[email] or pydantic email-validator

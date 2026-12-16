@@ -41,6 +41,8 @@ class Problem(Base):
     title: Mapped[str] = mapped_column(String(200), unique=True)
     difficulty: Mapped[str] = mapped_column(String(20))
     external_url: Mapped[str] = mapped_column(String(200))
+    # Retained for compatibility with existing databases; API progress is stored
+    # per user in UserProblemProgress instead of using this shared value.
     is_solved: Mapped[bool] = mapped_column(Boolean, default=False)
 
     topics: Mapped[list[Topic]] = relationship(
@@ -85,8 +87,8 @@ in Mapped[type] = mapped_column(...), Mapped[type] tells sqlalchemy the python t
 mapped_column(...) defines the corresponding database column and its settings
 
 id: Mapped[int] is an integer attribute. primary_key=True makes it the unique row identifier; the DB generates its value
-content: Mapped[str] is the note text. Text is a DB type intended for longer text, nullable=False means every saved note
-         must have content rather than SQL NULL 
+content: Mapped[str | None] is the note text. Text is a DB type intended for longer text; existing rows may have SQL NULL,
+         so NoteResponse allows null. The notes API itself accepts text when creating or updating a note.
 created_at: Mapped[datetime] records when the note was created 
 updated_at: largely the same as created_at except onupdate=.. this refreshes it when sqlqlchemy updates the row
 user_id: Mapped[int] stores the owning user's ID. ForeignKey("users.id") links it to the id column in the users table
@@ -133,3 +135,23 @@ class Note(Base):
     # bidirectionally links back to parents
     user: Mapped["User"] = relationship(back_populates="notes")
     problem: Mapped["Problem"] = relationship(back_populates="notes")
+
+
+class UserProblemProgress(Base):
+    """A signed-in user's solved state for one problem."""
+
+    __tablename__ = "user_problem_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        primary_key=True,
+    )
+    problem_id: Mapped[int] = mapped_column(
+        ForeignKey("problems.id"),
+        primary_key=True,
+    )
+    is_solved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
