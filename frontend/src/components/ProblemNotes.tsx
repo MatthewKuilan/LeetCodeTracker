@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { useNavigate } from "react-router-dom";
-
-// Use the configured API host when provided; default to the local FastAPI server.
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+import { API_BASE_URL } from "../api";
 
 // Shape of a saved note returned by the GET, POST, and PUT endpoints.
 // The GET endpoint itself can also return null when this user has no note yet.
@@ -57,7 +55,7 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     async function loadNote() {
       try {
         // The cookie identifies the user; problemId identifies the requested note.
-        const response = await fetch(`${API_URL}/api/problems/${problemId}/notes`, {
+        const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
           credentials: "include",
           signal: controller.signal,
         });
@@ -113,7 +111,7 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     setSaving(true);
     try {
       // The route and payload are shared by POST (create) and PUT (update).
-      const response = await fetch(`${API_URL}/api/problems/${problemId}/notes`, {
+      const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
         method: note ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -152,7 +150,7 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
 
     try {
       // DELETE succeeds with a 204 response, so there is no response body to parse.
-      const response = await fetch(`${API_URL}/api/problems/${problemId}/notes`, {
+      const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
         method: "DELETE",
         credentials: "include",
       });

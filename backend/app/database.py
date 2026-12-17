@@ -1,8 +1,6 @@
 import os
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -23,14 +21,13 @@ class Base(DeclarativeBase):
     pass
 
 
-def prepare_database() -> None:
-    Base.metadata.create_all(bind=engine)
+def run_migrations() -> None:
+    """Apply the Alembic schema revisions explicitly (for deploy or seed commands)."""
+    from alembic import command
+    from alembic.config import Config
 
     config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option(
-        "sqlalchemy.url",
-        os.environ["DATABASE_URL"].replace("%", "%%"),
-    )
+    config.set_main_option("sqlalchemy.url", os.environ["DATABASE_URL"].replace("%", "%%"))
     command.upgrade(config, "head")
 
 

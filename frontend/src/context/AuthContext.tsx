@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
-
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+import { API_BASE_URL } from "../api";
 
 export interface AuthUser {
   id: number;
@@ -28,7 +27,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const requestId = ++requestVersion.current;
 
     try {
-      const response = await fetch(`${API_URL}/api/me`, { credentials: "include" });
+      const response = await fetch(`${API_BASE_URL}/api/me`, { credentials: "include" });
       if (requestId !== requestVersion.current) return null;
       if (response.status === 401) {
         setUser(null);
@@ -55,6 +54,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   // Restore the session when the app starts, including after a browser refresh.
   useEffect(() => {
+    // The callback only starts a network request; state changes happen on its response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshUser();
   }, [refreshUser]);
 
@@ -65,6 +66,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used within AuthProvider.");

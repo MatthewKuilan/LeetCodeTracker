@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { API_BASE_URL } from "../../api";
 import { ProblemNotes } from "../../components/ProblemNotes";
 import { ProblemToolBar } from "../../components/ProblemToolBar";
 import { TopicBar } from "../../components/TopicBar";
 import type { PaginatedProblems, Problem, ProblemDifficulty, ProblemSortBy, SortOrder, Topic } from "../../types/problem";
 import styles from "./problem.module.css";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const DEFAULT_PAGE_SIZE = 15;
 
 function getPositiveInt(value: string | null, fallback: number, maximum = Number.MAX_SAFE_INTEGER) {
@@ -57,7 +57,7 @@ export default function ProblemsPage() {
     const controller = new AbortController();
     async function loadTopics() {
       try {
-        const response = await fetch(`${API_URL}/api/topics`, {
+        const response = await fetch(`${API_BASE_URL}/api/topics`, {
           credentials: "include",
           signal: controller.signal,
         });
@@ -88,7 +88,7 @@ export default function ProblemsPage() {
       if (filters.difficulty) params.set("difficulty", filters.difficulty);
       if (filters.q) params.set("q", filters.q);
       try {
-        const response = await fetch(`${API_URL}/api/problems?${params}`, {
+        const response = await fetch(`${API_BASE_URL}/api/problems?${params}`, {
           credentials: "include",
           signal: controller.signal,
         });
@@ -98,7 +98,11 @@ export default function ProblemsPage() {
         }
         if (!response.ok) throw new Error("Could not load problems. Please try again.");
         const data = await response.json() as PaginatedProblems;
-        if (!controller.signal.aborted) setResult(data);
+        if (!controller.signal.aborted) {
+          setResult(data);
+          const lastPage = Math.max(1, Math.ceil(data.total / filters.pageSize));
+          if (filters.page > lastPage) updateParams({ page: String(lastPage) }, false);
+        }
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load problems.");
       } finally {
@@ -107,13 +111,13 @@ export default function ProblemsPage() {
     }
     void loadProblems();
     return () => controller.abort();
-  }, [filters, navigate]);
+  }, [filters, navigate, updateParams]);
 
   async function toggleSolved(problem: Problem) {
     setProgressError("");
     setUpdatingProgressProblemId(problem.id);
     try {
-      const response = await fetch(`${API_URL}/api/problems/${problem.id}/progress`, {
+      const response = await fetch(`${API_BASE_URL}/api/problems/${problem.id}/progress`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -141,10 +145,6 @@ export default function ProblemsPage() {
   }
 
   const totalPages = result ? Math.max(1, Math.ceil(result.total / filters.pageSize)) : 1;
-  useEffect(() => {
-    if (result && filters.page > totalPages) updateParams({ page: String(totalPages) }, false);
-  }, [result, filters.page, totalPages, updateParams]);
-
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>

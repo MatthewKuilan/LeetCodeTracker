@@ -1,27 +1,22 @@
-from contextlib import asynccontextmanager
 from typing import Annotated
 
 import os
 import jwt
 import bcrypt
 from typing import Literal
-from fastapi import Depends, FastAPI, HTTPException, Response, status, Cookie, Query
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status, Cookie, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import and_, case, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta, timezone
 
-from app.database import get_db, prepare_database
+from app.database import get_db
 from app.models import Problem, User, Topic, Note, UserProblemProgress
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    prepare_database()
-    yield
-
-app = FastAPI(lifespan=lifespan)
+app = FastAPI()
 app_environment = os.environ.get("APP_ENV", "development").lower()
 if app_environment not in {"development", "production"}:
     raise RuntimeError("APP_ENV must be 'development' or 'production'.")
@@ -34,16 +29,27 @@ frontend_origins = [
     for origin in os.environ.get("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
     if origin.strip()
 ]
+frontend_origins = [origin.rstrip("/") for origin in frontend_origins]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    allow_credentials=True, 
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type"],
+    allow_credentials=True,
 )
 jwt_secret_key = os.environ.get("JWT_SECRET_KEY")
 if not jwt_secret_key or len(jwt_secret_key.encode("utf-8")) < 32:
     raise RuntimeError("JWT_SECRET_KEY must contain at least 32 bytes of random secret data.")
+dummy_password_hash = bcrypt.hashpw(os.urandom(32), bcrypt.gensalt())
+
+
+@app.middleware("http")
+async def validate_request_origin(request: Request, call_next):
+    if app_environment == "production" and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        if origin not in frontend_origins:
+            return JSONResponse(status_code=403, content={"detail": "Untrusted request origin."})
+    return await call_next(request)
 
 def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
@@ -98,6 +104,11 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
     @field_validator("password")
     @classmethod
     def check_password_length(cls, value: str) -> str:
@@ -106,6 +117,11 @@ class UserCreate(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
 
     @field_validator("password")
     @classmethod
@@ -120,7 +136,7 @@ class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class NoteCreate(BaseModel):
-    content: str
+    content: str = Field(max_length=10000)
 
 class NoteResponse(BaseModel):
     id: int
@@ -157,7 +173,7 @@ class ProblemPageResponse(BaseModel):
     page_size: int = Field(ge=1, le=100)
 
 class NoteUpdate(BaseModel):
-    content: str
+    content: str = Field(max_length=10000)
 
 class ProblemProgressUpdate(BaseModel):
     is_solved: bool
@@ -219,7 +235,6 @@ def create_user(
             detail="Database error occured"
             )
 
-# i think email is correct here, 
 @app.post("/api/login", response_model=LoginResponse)
 def login_user(
     user: UserLogin,
@@ -231,6 +246,7 @@ def login_user(
     )
 
     if not existing_user:
+        bcrypt.checkpw(user.password.encode("utf-8"), dummy_password_hash)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password",

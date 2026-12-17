@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, inspect, select, text
 
-from app.database import Session_local, engine, prepare_database
+from app.database import Session_local, engine, run_migrations
 from app.models import Problem, ProblemTopics, Topic
 
 
@@ -43,7 +43,7 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
     if not csv_path.is_file():
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
-    prepare_database()
+    run_migrations()
     with engine.begin() as connection:
         problem_columns = {
             column["name"]

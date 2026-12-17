@@ -1,14 +1,13 @@
-import { useState, type SubmitEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { API_BASE_URL } from "../../api";
 import styles from './login.module.css'
 
 interface UserLogin {
     email: string
     password: string
 }
-
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
 export default function Login() {
 
@@ -23,16 +22,21 @@ export default function Login() {
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [error, setError] = useState('')
+    const [submitting, setSubmitting] = useState(false)
+    const submittingRef = useRef(false)
 
     const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
         e.preventDefault();
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+        setSubmitting(true);
         setError('');
 
         const credentials: UserLogin = {email, password}
 
         try {
             if (isSignup) {
-                const signupResponse = await fetch(`${API_URL}/api/signup`, {
+                const signupResponse = await fetch(`${API_BASE_URL}/api/signup`, {
                     method: "POST",
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(credentials),
@@ -46,7 +50,7 @@ export default function Login() {
             }
             
             // Automatically log in the user (runs directly on login mode or right after successful signup)
-            const loginResponse = await fetch(`${API_URL}/api/login`, {
+            const loginResponse = await fetch(`${API_BASE_URL}/api/login`, {
                 method: "POST",
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(credentials), 
@@ -68,6 +72,9 @@ export default function Login() {
 
         } catch (error) {
             setError(error instanceof Error ? error.message : 'Authentication failed');
+        } finally {
+            submittingRef.current = false;
+            setSubmitting(false);
         }
     };
 
@@ -95,12 +102,13 @@ export default function Login() {
                 required
                 minLength={isSignup ? 8 : undefined}
                 />
-            <button type='submit' className={styles.submitButton}>
-                {isSignup ? 'Sign Up' : "Log In"}
+            <button type='submit' className={styles.submitButton} disabled={submitting}>
+                {submitting ? 'Please wait…' : isSignup ? 'Sign Up' : "Log In"}
             </button>
 
             <button
                 type='button'
+                disabled={submitting}
                 onClick={toggleMode}
                 className={styles.toggleButton}
             >
