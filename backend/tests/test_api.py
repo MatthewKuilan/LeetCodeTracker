@@ -1,6 +1,6 @@
+import logging
 from datetime import timedelta
 from io import StringIO
-import logging
 
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -8,7 +8,7 @@ from sqlalchemy import event
 from app import main
 from app.database import engine
 from app.observability import JsonFormatter, logger
-
+from app.services.auth import create_token
 
 PASSWORD = "a-long-test-password"
 
@@ -23,12 +23,17 @@ def test_authentication_and_expiration(client):
     credentials = {"email": "Alice@example.com", "password": PASSWORD}
     assert client.get("/api/me").status_code == 401
     assert client.post("/api/signup", json=credentials).status_code == 201
-    assert client.post("/api/signup", json={**credentials, "email": "alice@example.com"}).status_code == 409
-    assert client.post("/api/login", json={**credentials, "password": "incorrect"}).status_code == 401
+    assert (
+        client.post("/api/signup", json={**credentials, "email": "alice@example.com"}).status_code
+        == 409
+    )
+    assert (
+        client.post("/api/login", json={**credentials, "password": "incorrect"}).status_code == 401
+    )
     assert client.post("/api/login", json=credentials).status_code == 200
     user = client.get("/api/me").json()
     assert user["email"] == "alice@example.com"
-    expired = main.create_token({"sub": str(user["id"])}, timedelta(seconds=-1))
+    expired = create_token({"sub": str(user["id"])}, timedelta(seconds=-1))
     client.cookies.clear()
     client.cookies.set("access_token", expired)
     assert client.get("/api/me").status_code == 401
@@ -59,7 +64,9 @@ def test_notes_and_progress_are_owned_by_user(client, catalog):
 
 def test_catalog_filter_sort_and_pagination(client, catalog):
     sign_in(client, "alice@example.com")
-    result = client.get("/api/problems", params={"topic": "Array", "sort_by": "difficulty", "page_size": 1})
+    result = client.get(
+        "/api/problems", params={"topic": "Array", "sort_by": "difficulty", "page_size": 1}
+    )
     assert result.status_code == 200
     assert result.json()["total"] == 2
     assert result.json()["items"][0]["title"] == "Two Sum"
@@ -93,8 +100,18 @@ def test_production_rejects_untrusted_write_origins(client, monkeypatch):
     monkeypatch.setattr(main, "frontend_origins", ["https://app.example"])
     credentials = {"email": "alice@example.com", "password": PASSWORD}
     assert client.post("/api/signup", json=credentials).status_code == 403
-    assert client.post("/api/signup", json=credentials, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert client.post("/api/signup", json=credentials, headers={"Origin": "https://app.example"}).status_code == 201
+    assert (
+        client.post(
+            "/api/signup", json=credentials, headers={"Origin": "https://evil.example"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/signup", json=credentials, headers={"Origin": "https://app.example"}
+        ).status_code
+        == 201
+    )
 
 
 def test_request_logging_omits_credentials(client):
@@ -103,7 +120,9 @@ def test_request_logging_omits_credentials(client):
     handler.setFormatter(JsonFormatter())
     logger.addHandler(handler)
     try:
-        response = client.post("/api/login", json={"email": "private@example.com", "password": "secret-password"})
+        response = client.post(
+            "/api/login", json={"email": "private@example.com", "password": "secret-password"}
+        )
     finally:
         logger.removeHandler(handler)
     assert response.status_code == 401

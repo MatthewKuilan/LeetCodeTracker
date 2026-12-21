@@ -3,7 +3,6 @@ import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
-
 request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 logger = logging.getLogger("leetcode_tracker")
 

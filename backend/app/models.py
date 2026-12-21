@@ -13,14 +13,9 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(200), unique=True)
     password_hash: Mapped[str] = mapped_column(String(200))
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(timezone.utc)
-    )
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
-    notes: Mapped[list["Note"]] = relationship(
-        back_populates="user",
-        cascade="all, delete-orphan"
-    )
+    notes: Mapped[list["Note"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class Topic(Base):
@@ -49,8 +44,7 @@ class Problem(Base):
     )
 
     notes: Mapped[list["Note"]] = relationship(
-        back_populates="problem",
-        cascade="all, delete-orphan"
+        back_populates="problem", cascade="all, delete-orphan"
     )
 
 
@@ -102,33 +96,24 @@ problem: Mapped["Problem"] = relationship(...) lets you access the associated pr
                              back_populates="notes" pairs it with Problem.notes
 the user_id and problem_id columns hold the actual DB links; the relationships provide convenient python access to the linked objects
 """
-# needs access control 
+
+
+# needs access control
 class Note(Base):
     __tablename__ = "notes"
 
     # 1 note per user per problem at db level
-    __table_args__ = (
-        UniqueConstraint("user_id", "problem_id", name='uq_user_problem_note'),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "problem_id", name="uq_user_problem_note"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     content: Mapped[str | None] = mapped_column(Text, default=None)
-    created_at: Mapped[datetime] = mapped_column(
-        default= lambda: datetime.now(timezone.utc)
-    )
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(
-        default= lambda: datetime.now(timezone.utc),
-        onupdate= lambda: datetime.now(timezone.utc)
+        default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
     )
 
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id"),
-        nullable=False
-    )
-    problem_id: Mapped[int] = mapped_column(
-        ForeignKey("problems.id"),
-        nullable=False
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"), nullable=False)
 
     # bidirectionally links back to parents
     user: Mapped["User"] = relationship(back_populates="notes")

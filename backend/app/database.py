@@ -11,11 +11,8 @@ if not DATABASE_URL:
 
 engine = create_engine(DATABASE_URL, hide_parameters=True, pool_pre_ping=True)
 
-Session_local = sessionmaker(
-    bind=engine,
-    autoflush=False,
-    autocommit=False
-)
+Session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
 
 class Base(DeclarativeBase):
     pass

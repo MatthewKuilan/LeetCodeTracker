@@ -4,9 +4,8 @@ Revision ID: 20261217_normalize_user_email
 Revises: 20261216_remove_problem_solved
 """
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "20261217_normalize_user_email"
 down_revision = "20261216_remove_problem_solved"

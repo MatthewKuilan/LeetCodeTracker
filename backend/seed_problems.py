@@ -9,8 +9,14 @@ from sqlalchemy import delete, select
 from app.database import Session_local, run_migrations
 from app.models import Problem, ProblemTopics, Topic
 
-
-REQUIRED_COLUMNS = {"difficulty", "frontendQuestionId", "paidOnly", "title", "titleSlug", "topicTags"}
+REQUIRED_COLUMNS = {
+    "difficulty",
+    "frontendQuestionId",
+    "paidOnly",
+    "title",
+    "titleSlug",
+    "topicTags",
+}
 
 
 def parse_topics(raw_value: str, line_number: int) -> list[str]:
@@ -58,13 +64,9 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
 
         with Session_local.begin() as db:
             problems_by_title = {
-                problem.title: problem
-                for problem in db.scalars(select(Problem)).all()
+                problem.title: problem for problem in db.scalars(select(Problem)).all()
             }
-            topics_by_name = {
-                topic.name: topic
-                for topic in db.scalars(select(Topic)).all()
-            }
+            topics_by_name = {topic.name: topic for topic in db.scalars(select(Topic)).all()}
             for line_number, row in enumerate(reader, start=2):
                 if is_true(row.get("paidOnly", "")):
                     skipped_paid += 1
@@ -95,11 +97,7 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
                     problem.external_url = f"https://leetcode.com/problems/{slug}/"
                     updated += 1
 
-                db.execute(
-                    delete(ProblemTopics).where(
-                        ProblemTopics.problem_id == problem.id
-                    )
-                )
+                db.execute(delete(ProblemTopics).where(ProblemTopics.problem_id == problem.id))
 
                 for topic_name in dict.fromkeys(problem_topics):
                     topic = topics_by_name.get(topic_name)
@@ -146,4 +144,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

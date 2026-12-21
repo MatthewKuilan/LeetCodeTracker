@@ -3,7 +3,6 @@ import os
 import pytest
 from sqlalchemy.engine import make_url
 
-
 database_url = os.environ.get("TEST_DATABASE_URL")
 if not database_url or not (make_url(database_url).database or "").endswith("_test"):
     pytest.exit("Set TEST_DATABASE_URL to an isolated PostgreSQL database ending in _test.")
@@ -54,13 +53,19 @@ def catalog(db):
     from app.models import Problem, ProblemTopics, Topic
 
     topic = Topic(name="Array")
-    first = Problem(title="Two Sum", difficulty="Easy", external_url="https://leetcode.com/problems/two-sum/")
-    second = Problem(title="Three Sum", difficulty="Medium", external_url="https://leetcode.com/problems/3sum/")
+    first = Problem(
+        title="Two Sum", difficulty="Easy", external_url="https://leetcode.com/problems/two-sum/"
+    )
+    second = Problem(
+        title="Three Sum", difficulty="Medium", external_url="https://leetcode.com/problems/3sum/"
+    )
     db.add_all([topic, first, second])
     db.flush()
-    db.add_all([
-        ProblemTopics(problem_id=first.id, topic_id=topic.id),
-        ProblemTopics(problem_id=second.id, topic_id=topic.id),
-    ])
+    db.add_all(
+        [
+            ProblemTopics(problem_id=first.id, topic_id=topic.id),
+            ProblemTopics(problem_id=second.id, topic_id=topic.id),
+        ]
+    )
     db.commit()
     return first.id, second.id

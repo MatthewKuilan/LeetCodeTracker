@@ -4,9 +4,8 @@ Revision ID: 20261216_remove_problem_solved
 Revises: 20261215_initial_schema
 """
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "20261216_remove_problem_solved"
 down_revision = "20261215_initial_schema"
@@ -32,9 +31,7 @@ def upgrade() -> None:
         )
 
     if "problems" in tables:
-        problem_columns = {
-            column["name"] for column in inspector.get_columns("problems")
-        }
+        problem_columns = {column["name"] for column in inspector.get_columns("problems")}
         if "is_solved" in problem_columns:
             if "users" in tables and sa.inspect(bind).has_table("user_problem_progress"):
                 # The old catalog flag had no owner, so keep each solved value
@@ -59,9 +56,7 @@ def downgrade() -> None:
     tables = set(inspector.get_table_names())
 
     if "problems" in tables:
-        problem_columns = {
-            column["name"] for column in inspector.get_columns("problems")
-        }
+        problem_columns = {column["name"] for column in inspector.get_columns("problems")}
         if "is_solved" not in problem_columns:
             op.add_column(
                 "problems",
