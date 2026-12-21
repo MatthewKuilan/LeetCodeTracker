@@ -1,0 +1,73 @@
+from datetime import timedelta
+
+from fastapi.testclient import TestClient
+
+from app import main
+
+
+PASSWORD = "a-long-test-password"
+
+
+def sign_in(client, email):
+    credentials = {"email": email, "password": PASSWORD}
+    assert client.post("/api/signup", json=credentials).status_code == 201
+    assert client.post("/api/login", json=credentials).status_code == 200
+
+
+def test_authentication_and_expiration(client):
+    credentials = {"email": "Alice@example.com", "password": PASSWORD}
+    assert client.get("/api/me").status_code == 401
+    assert client.post("/api/signup", json=credentials).status_code == 201
+    assert client.post("/api/signup", json={**credentials, "email": "alice@example.com"}).status_code == 409
+    assert client.post("/api/login", json={**credentials, "password": "incorrect"}).status_code == 401
+    assert client.post("/api/login", json=credentials).status_code == 200
+    user = client.get("/api/me").json()
+    assert user["email"] == "alice@example.com"
+    expired = main.create_token({"sub": str(user["id"])}, timedelta(seconds=-1))
+    client.cookies.clear()
+    client.cookies.set("access_token", expired)
+    assert client.get("/api/me").status_code == 401
+    assert client.post("/api/logout").status_code == 200
+
+
+def test_notes_and_progress_are_owned_by_user(client, catalog):
+    problem_id, _ = catalog
+    sign_in(client, "alice@example.com")
+    notes = f"/api/problems/{problem_id}/notes"
+    progress = f"/api/problems/{problem_id}/progress"
+    assert client.post(notes, json={"content": "Private note"}).status_code == 201
+    assert client.put(progress, json={"is_solved": True}).status_code == 200
+
+    with TestClient(main.app) as other:
+        sign_in(other, "bob@example.com")
+        assert other.get(notes).json() is None
+        assert other.put(notes, json={"content": "Overwrite"}).status_code == 404
+        assert other.delete(notes).status_code == 404
+        assert other.get(f"/api/problems/{problem_id}").json()["is_solved"] is False
+
+    assert client.get(notes).json()["content"] == "Private note"
+    assert client.put(notes, json={"content": "Updated"}).status_code == 200
+    assert client.put(notes, json={"content": "x" * 10001}).status_code == 422
+    assert client.delete(notes).status_code == 204
+    assert client.get(notes).json() is None
+
+
+def test_catalog_filter_sort_and_pagination(client, catalog):
+    sign_in(client, "alice@example.com")
+    result = client.get("/api/problems", params={"topic": "Array", "sort_by": "difficulty", "page_size": 1})
+    assert result.status_code == 200
+    assert result.json()["total"] == 2
+    assert result.json()["items"][0]["title"] == "Two Sum"
+    second = client.get("/api/problems", params={"page": 2, "page_size": 1}).json()
+    assert second["items"][0]["title"] == "Two Sum"
+    filtered = client.get("/api/problems", params={"difficulty": "Medium", "q": "Three"}).json()
+    assert [item["title"] for item in filtered["items"]] == ["Three Sum"]
+
+
+def test_production_rejects_untrusted_write_origins(client, monkeypatch):
+    monkeypatch.setattr(main, "app_environment", "production")
+    monkeypatch.setattr(main, "frontend_origins", ["https://app.example"])
+    credentials = {"email": "alice@example.com", "password": PASSWORD}
+    assert client.post("/api/signup", json=credentials).status_code == 403
+    assert client.post("/api/signup", json=credentials, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/signup", json=credentials, headers={"Origin": "https://app.example"}).status_code == 201
