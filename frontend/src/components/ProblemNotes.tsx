@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../api";
+import { useAuth } from "../context/AuthContext";
 
 // Shape of a saved note returned by the GET, POST, and PUT endpoints.
 // The GET endpoint itself can also return null when this user has no note yet.
@@ -29,7 +29,7 @@ async function getErrorDetail(response: Response, fallback: string) {
 
 // Editor for the current user's note attached to one problem.
 export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesProps) {
-  const navigate = useNavigate();
+  const { clearSession } = useAuth();
   // Saved note is null when GET reports that no note exists yet.
   const [note, setNote] = useState<NoteResponse | null>(null);
   // Remember whether the parent already has unsaved text for this problem.
@@ -61,8 +61,8 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
         });
 
         if (response.status === 401) {
-          navigate("/login", { replace: true });
-          throw new Error("Your session expired. Please sign in again.");
+          clearSession();
+          return;
         }
         if (!response.ok) {
           throw new Error(await getErrorDetail(response, "Could not load this note."));
@@ -91,7 +91,7 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     // Start the request without making the effect itself asynchronous.
     void loadNote();
     return () => controller.abort();
-  }, [problemId, onDraftChange, navigate]);
+  }, [problemId, onDraftChange, clearSession]);
 
   // Create a note when none is saved; otherwise update the existing note.
   async function saveNote(event: SubmitEvent<HTMLFormElement>) {
@@ -119,8 +119,8 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
       });
 
       if (response.status === 401) {
-        navigate("/login", { replace: true });
-        throw new Error("Your session expired. Please sign in again.");
+        clearSession();
+        return;
       }
       if (!response.ok) {
         throw new Error(await getErrorDetail(response, "Could not save this note."));
@@ -156,8 +156,8 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
       });
 
       if (response.status === 401) {
-        navigate("/login", { replace: true });
-        throw new Error("Your session expired. Please sign in again.");
+        clearSession();
+        return;
       }
       if (!response.ok) {
         throw new Error(await getErrorDetail(response, "Could not delete this note."));

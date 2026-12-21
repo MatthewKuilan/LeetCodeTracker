@@ -12,6 +12,8 @@ interface AuthContextValue {
   loading: boolean;
   error: string;
   refreshUser: () => Promise<AuthUser | null>;
+  clearSession: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -21,6 +23,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const requestVersion = useRef(0);
+
+  const clearSession = useCallback(() => {
+    // Ignore any session check that was started before the session ended.
+    requestVersion.current += 1;
+    setUser(null);
+    setError("");
+    setLoading(false);
+  }, []);
+
+  const logout = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/api/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!response.ok && response.status !== 401) {
+      throw new Error("Could not sign out. Please try again.");
+    }
+    clearSession();
+  }, [clearSession]);
 
   // Ask the backend to validate its HttpOnly cookie and return the current user.
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
@@ -60,7 +81,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [refreshUser]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, error, refreshUser, clearSession, logout }}>
       {children}
     </AuthContext.Provider>
   );

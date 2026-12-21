@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { API_BASE_URL } from "../../api";
+import { useAuth } from "../../context/AuthContext";
 import { ProblemNotes } from "../../components/ProblemNotes";
 import { ProblemToolBar } from "../../components/ProblemToolBar";
 import { TopicBar } from "../../components/TopicBar";
@@ -15,7 +16,7 @@ function getPositiveInt(value: string | null, fallback: number, maximum = Number
 }
 
 export default function ProblemsPage() {
-  const navigate = useNavigate();
+  const { clearSession, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [topicsError, setTopicsError] = useState("");
@@ -27,6 +28,20 @@ export default function ProblemsPage() {
   const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
   const [updatingProgressProblemId, setUpdatingProgressProblemId] = useState<number | null>(null);
   const [progressError, setProgressError] = useState("");
+  const [logoutError, setLogoutError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      await logout();
+    } catch {
+      setLogoutError("Could not sign out. Please try again.");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   const handleNoteDraftChange = useCallback((problemId: number, draft: string) => {
     setNoteDrafts((current) => ({ ...current, [problemId]: draft }));
@@ -62,7 +77,7 @@ export default function ProblemsPage() {
           signal: controller.signal,
         });
         if (response.status === 401) {
-          navigate("/login", { replace: true });
+          clearSession();
           return;
         }
         if (!response.ok) throw new Error("Could not load topics.");
@@ -73,7 +88,7 @@ export default function ProblemsPage() {
     }
     void loadTopics();
     return () => controller.abort();
-  }, [navigate]);
+  }, [clearSession]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,7 +108,7 @@ export default function ProblemsPage() {
           signal: controller.signal,
         });
         if (response.status === 401) {
-          navigate("/login", { replace: true });
+          clearSession();
           return;
         }
         if (!response.ok) throw new Error("Could not load problems. Please try again.");
@@ -111,7 +126,7 @@ export default function ProblemsPage() {
     }
     void loadProblems();
     return () => controller.abort();
-  }, [filters, navigate, updateParams]);
+  }, [clearSession, filters, updateParams]);
 
   async function toggleSolved(problem: Problem) {
     setProgressError("");
@@ -125,7 +140,7 @@ export default function ProblemsPage() {
       });
 
       if (response.status === 401) {
-        navigate("/login", { replace: true });
+        clearSession();
         return;
       }
       if (!response.ok) throw new Error("Could not update solved status.");
@@ -148,6 +163,10 @@ export default function ProblemsPage() {
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>
+        <button type="button" onClick={() => void handleLogout()} disabled={loggingOut}>
+          {loggingOut ? "Signing out…" : "Sign out"}
+        </button>
+        {logoutError && <p className={styles.inlineError} role="alert">{logoutError}</p>}
         <p className={styles.eyebrow}>PRACTICE LIBRARY</p>
         <h1>Problems</h1>
         <p className={styles.intro}>Find your next problem and keep your practice moving.</p>
