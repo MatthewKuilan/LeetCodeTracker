@@ -57,7 +57,6 @@ class Problem(Base):
 class ProblemTopics(Base):
     __tablename__ = "problem_topics"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
     problem_id: Mapped[int] = mapped_column(
         ForeignKey("problems.id"),
         primary_key=True,

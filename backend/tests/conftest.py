@@ -59,8 +59,8 @@ def catalog(db):
     db.add_all([topic, first, second])
     db.flush()
     db.add_all([
-        ProblemTopics(id=1, problem_id=first.id, topic_id=topic.id),
-        ProblemTopics(id=2, problem_id=second.id, topic_id=topic.id),
+        ProblemTopics(problem_id=first.id, topic_id=topic.id),
+        ProblemTopics(problem_id=second.id, topic_id=topic.id),
     ])
     db.commit()
     return first.id, second.id

@@ -4,9 +4,9 @@ import csv
 import sys
 from pathlib import Path
 
-from sqlalchemy import delete, func, inspect, select, text
+from sqlalchemy import delete, select
 
-from app.database import Session_local, engine, run_migrations
+from app.database import Session_local, run_migrations
 from app.models import Problem, ProblemTopics, Topic
 
 
@@ -44,19 +44,6 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
         raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
     run_migrations()
-    with engine.begin() as connection:
-        problem_columns = {
-            column["name"]
-            for column in inspect(connection).get_columns("problems")
-        }
-        if "external_url" not in problem_columns:
-            connection.execute(
-                text(
-                    "ALTER TABLE problems "
-                    "ADD COLUMN external_url VARCHAR(200) NOT NULL DEFAULT ''"
-                )
-            )
-
     inserted = 0
     updated = 0
     skipped_paid = 0
@@ -78,10 +65,6 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
                 topic.name: topic
                 for topic in db.scalars(select(Topic)).all()
             }
-            next_link_id = (
-                db.scalar(select(func.coalesce(func.max(ProblemTopics.id), 0))) or 0
-            ) + 1
-
             for line_number, row in enumerate(reader, start=2):
                 if is_true(row.get("paidOnly", "")):
                     skipped_paid += 1
@@ -118,7 +101,7 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
                     )
                 )
 
-                for topic_name in problem_topics:
+                for topic_name in dict.fromkeys(problem_topics):
                     topic = topics_by_name.get(topic_name)
                     if topic is None:
                         topic = Topic(name=topic_name)
@@ -128,31 +111,10 @@ def import_problems(csv_path: Path) -> tuple[int, int, int]:
 
                     db.add(
                         ProblemTopics(
-                            id=next_link_id,
                             problem_id=problem.id,
                             topic_id=topic.id,
                         )
                     )
-                    next_link_id += 1
-
-            # Keep a PostgreSQL-generated id sequence aligned after explicitly
-            # assigning link IDs, if this database has such a sequence.
-            sequence_name = db.scalar(
-                text("SELECT pg_get_serial_sequence('problem_topics', 'id')")
-            )
-            if sequence_name:
-                db.execute(
-                    text(
-                        """
-                        SELECT setval(
-                            pg_get_serial_sequence('problem_topics', 'id'),
-                            COALESCE(MAX(id), 1),
-                            COUNT(*) > 0
-                        )
-                        FROM problem_topics
-                        """
-                    )
-                )
 
     return inserted, updated, skipped_paid
 
