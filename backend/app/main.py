@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import and_, case, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from datetime import datetime, timedelta, timezone
 
 from app.database import get_db
@@ -345,9 +345,11 @@ def list_problems(
     if difficulty:
         filters.append(Problem.difficulty == difficulty)
     if q:
-        filters.append(Problem.title.ilike(f"%{q}%"))
+        filters.append(Problem.title.icontains(q, autoescape=True))
 
     total = db.scalar(select(func.count(Problem.id)).where(*filters)) or 0
+    if (page - 1) * page_size >= total:
+        return {"items": [], "total": total, "page": page, "page_size": page_size}
     sort_column = Problem.title if sort_by == "title" else Problem.difficulty
     if sort_by == "difficulty":
         difficulty_order = {"Easy": 1, "Medium": 2, "Hard": 3}
@@ -371,6 +373,7 @@ def list_problems(
             ),
         )
         .where(*filters)
+        .options(selectinload(Problem.topics))
         .order_by(ordering, Problem.id.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)

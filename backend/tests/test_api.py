@@ -1,8 +1,10 @@
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app import main
+from app.database import engine
 
 
 PASSWORD = "a-long-test-password"
@@ -62,6 +64,25 @@ def test_catalog_filter_sort_and_pagination(client, catalog):
     assert second["items"][0]["title"] == "Two Sum"
     filtered = client.get("/api/problems", params={"difficulty": "Medium", "q": "Three"}).json()
     assert [item["title"] for item in filtered["items"]] == ["Three Sum"]
+    assert client.get("/api/problems", params={"q": "%"}).json()["total"] == 0
+    assert client.get("/api/problems", params={"page": 10**20}).json()["items"] == []
+
+
+def test_catalog_loads_topics_in_a_bounded_number_of_queries(client, catalog):
+    sign_in(client, "alice@example.com")
+    selects = []
+
+    def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count_selects)
+    try:
+        assert client.get("/api/problems").status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", count_selects)
+    # Authentication, count, page, and one query for all topics.
+    assert len(selects) <= 4
 
 
 def test_production_rejects_untrusted_write_origins(client, monkeypatch):

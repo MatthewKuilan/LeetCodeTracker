@@ -64,6 +64,7 @@ class ProblemTopics(Base):
     topic_id: Mapped[int] = mapped_column(
         ForeignKey("topics.id"),
         primary_key=True,
+        index=True,
     )
 
 
