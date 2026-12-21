@@ -1,7 +1,7 @@
 import { useRef, useState, type SubmitEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { API_BASE_URL } from "../../api";
+import { apiRequest } from "../../api";
 import styles from './login.module.css'
 
 interface UserLogin {
@@ -36,32 +36,17 @@ export default function Login() {
 
         try {
             if (isSignup) {
-                const signupResponse = await fetch(`${API_BASE_URL}/api/signup`, {
+                await apiRequest("/api/signup", {
                     method: "POST",
-                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(credentials),
                 });
-
-                const signupData = await signupResponse.json();
-
-                if (!signupResponse.ok) {
-                    throw new Error(signupData.detail || 'Something went wrong during signup');
-                }
             }
             
             // Automatically log in the user (runs directly on login mode or right after successful signup)
-            const loginResponse = await fetch(`${API_BASE_URL}/api/login`, {
+            await apiRequest("/api/login", {
                 method: "POST",
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(credentials), 
-                credentials: 'include',
             });
-
-            const loginData = await loginResponse.json();  
-            
-            if (!loginResponse.ok) {
-                throw new Error(loginData.detail || 'Something went wrong during login');
-            }
 
             const currentUser = await refreshUser();
             if (!currentUser) {

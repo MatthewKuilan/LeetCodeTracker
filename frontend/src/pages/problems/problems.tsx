@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { API_BASE_URL } from "../../api";
 import { useAuth } from "../../context/AuthContext";
 import { ProblemNotes } from "../../components/ProblemNotes";
 import { ProblemToolBar } from "../../components/ProblemToolBar";
@@ -16,7 +15,7 @@ function getPositiveInt(value: string | null, fallback: number, maximum = Number
 }
 
 export default function ProblemsPage() {
-  const { clearSession, logout } = useAuth();
+  const { request, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [topicsError, setTopicsError] = useState("");
@@ -72,23 +71,15 @@ export default function ProblemsPage() {
     const controller = new AbortController();
     async function loadTopics() {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/topics`, {
-          credentials: "include",
-          signal: controller.signal,
-        });
-        if (response.status === 401) {
-          clearSession();
-          return;
-        }
-        if (!response.ok) throw new Error("Could not load topics.");
-        setTopics(await response.json() as Topic[]);
+        const data = await request<Topic[]>("/api/topics", { signal: controller.signal });
+        if (!controller.signal.aborted) setTopics(data);
       } catch (cause) {
         if (!controller.signal.aborted) setTopicsError(cause instanceof Error ? cause.message : "Could not load topics.");
       }
     }
     void loadTopics();
     return () => controller.abort();
-  }, [clearSession]);
+  }, [request]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,16 +94,9 @@ export default function ProblemsPage() {
       if (filters.difficulty) params.set("difficulty", filters.difficulty);
       if (filters.q) params.set("q", filters.q);
       try {
-        const response = await fetch(`${API_BASE_URL}/api/problems?${params}`, {
-          credentials: "include",
+        const data = await request<PaginatedProblems>(`/api/problems?${params}`, {
           signal: controller.signal,
         });
-        if (response.status === 401) {
-          clearSession();
-          return;
-        }
-        if (!response.ok) throw new Error("Could not load problems. Please try again.");
-        const data = await response.json() as PaginatedProblems;
         if (!controller.signal.aborted) {
           setResult(data);
           const lastPage = Math.max(1, Math.ceil(data.total / filters.pageSize));
@@ -126,26 +110,16 @@ export default function ProblemsPage() {
     }
     void loadProblems();
     return () => controller.abort();
-  }, [clearSession, filters, updateParams]);
+  }, [filters, request, updateParams]);
 
   async function toggleSolved(problem: Problem) {
     setProgressError("");
     setUpdatingProgressProblemId(problem.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/problems/${problem.id}/progress`, {
+      const progress = await request<{ is_solved: boolean }>(`/api/problems/${problem.id}/progress`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ is_solved: !problem.is_solved }),
       });
-
-      if (response.status === 401) {
-        clearSession();
-        return;
-      }
-      if (!response.ok) throw new Error("Could not update solved status.");
-
-      const progress = await response.json() as { is_solved: boolean };
       setResult((current) => current ? {
         ...current,
         items: current.items.map((item) => item.id === problem.id

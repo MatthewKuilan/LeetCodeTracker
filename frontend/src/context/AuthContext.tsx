@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
-import { API_BASE_URL } from "../api";
+import { ApiError, apiRequest } from "../api";
 
 export interface AuthUser {
   id: number;
@@ -14,6 +14,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<AuthUser | null>;
   clearSession: () => void;
   logout: () => Promise<void>;
+  request: <T>(path: string, options?: RequestInit) => Promise<T>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -33,31 +34,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const logout = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/logout`, {
-      method: "POST",
-      credentials: "include",
-    });
-    if (!response.ok && response.status !== 401) {
-      throw new Error("Could not sign out. Please try again.");
+    try {
+      await apiRequest("/api/logout", { method: "POST" });
+    } catch (cause) {
+      if (!(cause instanceof ApiError && cause.status === 401)) throw cause;
     }
     clearSession();
   }, [clearSession]);
+
+  const request = useCallback(
+    <T,>(path: string, options?: RequestInit) => apiRequest<T>(path, options, clearSession),
+    [clearSession],
+  );
 
   // Ask the backend to validate its HttpOnly cookie and return the current user.
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     const requestId = ++requestVersion.current;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/me`, { credentials: "include" });
-      if (requestId !== requestVersion.current) return null;
-      if (response.status === 401) {
-        setUser(null);
-        setError("");
-        return null;
-      }
-      if (!response.ok) throw new Error("Could not verify your session.");
-
-      const currentUser = await response.json() as AuthUser;
+      const currentUser = await apiRequest<AuthUser>("/api/me");
       if (requestId !== requestVersion.current) return null;
       setUser(currentUser);
       setError("");
@@ -65,7 +60,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     } catch (cause) {
       if (requestId === requestVersion.current) {
         setUser(null);
-        setError(cause instanceof Error ? cause.message : "Could not verify your session.");
+        setError(cause instanceof ApiError && cause.status === 401
+          ? "" : cause instanceof Error ? cause.message : "Could not verify your session.");
       }
       return null;
     } finally {
@@ -81,7 +77,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [refreshUser]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, refreshUser, clearSession, logout }}>
+    <AuthContext.Provider value={{ user, loading, error, refreshUser, clearSession, logout, request }}>
       {children}
     </AuthContext.Provider>
   );

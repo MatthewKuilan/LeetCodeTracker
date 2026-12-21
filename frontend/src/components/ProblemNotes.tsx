@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { API_BASE_URL } from "../api";
 import { useAuth } from "../context/AuthContext";
 
 // Shape of a saved note returned by the GET, POST, and PUT endpoints.
@@ -18,18 +17,9 @@ interface ProblemNotesProps {
   onDraftChange: (problemId: number, draft: string) => void;
 }
 
-// Prefer the backend's error detail when available, with a readable fallback
-// for responses that don't contain a JSON detail field.
-async function getErrorDetail(response: Response, fallback: string) {
-  const data = await response.json().catch(() => null) as { detail?: unknown } | null;
-  if (typeof data?.detail === "string") return data.detail;
-  if (response.status === 401) return "Please sign in to manage notes.";
-  return fallback;
-}
-
 // Editor for the current user's note attached to one problem.
 export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesProps) {
-  const { clearSession } = useAuth();
+  const { request } = useAuth();
   // Saved note is null when GET reports that no note exists yet.
   const [note, setNote] = useState<NoteResponse | null>(null);
   // Remember whether the parent already has unsaved text for this problem.
@@ -55,21 +45,9 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     async function loadNote() {
       try {
         // The cookie identifies the user; problemId identifies the requested note.
-        const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
-          credentials: "include",
+        const data = await request<NoteResponse | null>(`/api/problems/${problemId}/notes`, {
           signal: controller.signal,
         });
-
-        if (response.status === 401) {
-          clearSession();
-          return;
-        }
-        if (!response.ok) {
-          throw new Error(await getErrorDetail(response, "Could not load this note."));
-        }
-
-        // A successful GET returns either a NoteResponse or JSON null.
-        const data = await response.json() as NoteResponse | null;
         if (!controller.signal.aborted) {
         // Keep the saved record, and initialize the parent draft only on first open.
           setNote(data);
@@ -91,7 +69,7 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     // Start the request without making the effect itself asynchronous.
     void loadNote();
     return () => controller.abort();
-  }, [problemId, onDraftChange, clearSession]);
+  }, [problemId, onDraftChange, request]);
 
   // Create a note when none is saved; otherwise update the existing note.
   async function saveNote(event: SubmitEvent<HTMLFormElement>) {
@@ -111,23 +89,12 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
     setSaving(true);
     try {
       // The route and payload are shared by POST (create) and PUT (update).
-      const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
+      const savedNote = await request<NoteResponse>(`/api/problems/${problemId}/notes`, {
         method: note ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ content: noteText }),
       });
 
-      if (response.status === 401) {
-        clearSession();
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(await getErrorDetail(response, "Could not save this note."));
-      }
-
       // Store the server's saved representation, including its generated ID/timestamps.
-      const savedNote = await response.json() as NoteResponse;
       setNote(savedNote);
       onDraftChange(problemId, savedNote.content ?? "");
       setStatusMessage("Note saved.");
@@ -150,18 +117,9 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
 
     try {
       // DELETE succeeds with a 204 response, so there is no response body to parse.
-      const response = await fetch(`${API_BASE_URL}/api/problems/${problemId}/notes`, {
+      await request<void>(`/api/problems/${problemId}/notes`, {
         method: "DELETE",
-        credentials: "include",
       });
-
-      if (response.status === 401) {
-        clearSession();
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(await getErrorDetail(response, "Could not delete this note."));
-      }
 
       // Clear the saved-note state and textarea after the server confirms deletion.
       setNote(null);
