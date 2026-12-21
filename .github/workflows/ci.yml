@@ -69,9 +69,17 @@ jobs:
       - run: docker compose -f docker-compose.production.yaml up --build -d
       - name: Check frontend and API proxy
         run: |
-          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/ > /dev/null
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/me)
-          test "$status" = 401
+          for attempt in $(seq 1 30); do
+            frontend=$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/ || true)
+            api=$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/me || true)
+            echo "Attempt $attempt: frontend=$frontend api=$api"
+            if [ "$frontend" = 200 ] && [ "$api" = 401 ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Frontend or API proxy did not become ready."
+          exit 1
       - name: Check authentication rate limit
         run: |
           limited=0
