@@ -14,6 +14,12 @@ The frontend container listens on `127.0.0.1:8080`; put a TLS reverse proxy in f
 
 Database migrations run once in the `migrate` service before FastAPI starts. The runtime backend image contains only application dependencies; the separate migration image adds Alembic. Back up the database before deploying schema migrations. The legacy catalog-wide solved flag is copied to every account that existed at migration time because the old value had no user owner; this only works while the old column still exists. Databases that already dropped it cannot recover those values from this migration. If the email migration reports case-insensitive duplicate accounts, resolve those records before retrying.
 
+## Logs
+
+The backend writes JSON events to standard error. Each request includes an `X-Request-ID` response header that matches the log entry. Request durations measure time until response headers are ready. The backend omits query strings, credentials, cookies, and note contents from these events.
+
+Use `docker compose -f docker-compose.production.yaml logs -f backend frontend` to follow production logs. Configure retention and access controls in your hosting environment.
+
 ## Development
 
 The default `docker-compose.yaml` is the development stack. It runs Vite with an `/api` proxy to FastAPI, enables Uvicorn reload, and runs Alembic before starting the backend. Use `.env.example` as the local environment template. For local Python workflows that run the seeder or migrations, install `backend/requirements-migrate.txt`; it includes the runtime packages and Alembic.

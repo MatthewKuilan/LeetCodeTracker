@@ -1,6 +1,9 @@
 from typing import Annotated
 
 import os
+import time
+import traceback
+from uuid import uuid4
 import jwt
 import bcrypt
 from typing import Literal
@@ -15,6 +18,9 @@ from datetime import datetime, timedelta, timezone
 
 from app.database import get_db
 from app.models import Problem, User, Topic, Note, UserProblemProgress
+from app.observability import configure_logging, logger, request_id
+
+configure_logging()
 
 app = FastAPI()
 app_environment = os.environ.get("APP_ENV", "development").lower()
@@ -50,6 +56,35 @@ async def validate_request_origin(request: Request, call_next):
         if origin not in frontend_origins:
             return JSONResponse(status_code=403, content={"detail": "Untrusted request origin."})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    identifier = uuid4().hex
+    token = request_id.set(identifier)
+    start = time.perf_counter()
+    try:
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # Exception messages and SQL parameters can contain private data.
+            frames = traceback.extract_tb(exc.__traceback__)
+            logger.error("request_failed", extra={
+                "error_type": type(exc).__name__,
+                "stack": [f"{frame.filename}:{frame.lineno}:{frame.name}" for frame in frames],
+            })
+            response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
+        route = request.scope.get("route")
+        response.headers["X-Request-ID"] = identifier
+        logger.info("request_completed", extra={
+            "method": request.method,
+            "route": getattr(route, "path", "unmatched"),
+            "status": response.status_code,
+            "duration_ms": round((time.perf_counter() - start) * 1000, 2),
+        })
+        return response
+    finally:
+        request_id.reset(token)
 
 def create_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
@@ -228,8 +263,9 @@ def create_user(
             status_code=status.HTTP_409_CONFLICT, 
             detail="A user with this email already exists"
             )
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
         db.rollback()
+        logger.error("database_error", extra={"error_type": type(exc).__name__})
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
             detail="Database error occured"
@@ -247,12 +283,14 @@ def login_user(
 
     if not existing_user:
         bcrypt.checkpw(user.password.encode("utf-8"), dummy_password_hash)
+        logger.warning("authentication_failed")
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password",
         )
 
     if not bcrypt.checkpw(user.password.encode('utf-8'), existing_user.password_hash.encode('utf-8')):
+        logger.warning("authentication_failed")
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password",
@@ -443,6 +481,7 @@ def update_problem_progress(
         ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
+        logger.error("database_error", extra={"error_type": type(exc).__name__})
         raise HTTPException(status_code=500, detail="Database error") from exc
 
     db.refresh(progress)
@@ -554,6 +593,7 @@ def update_problem_note(
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
+        logger.error("database_error", extra={"error_type": type(exc).__name__})
         raise HTTPException(
             status_code=500, 
             detail="Internal server error"
@@ -593,6 +633,7 @@ def delete_problem_note(
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
+        logger.error("database_error", extra={"error_type": type(exc).__name__})
         raise HTTPException(
             status_code=500,
             detail="Internal server error"

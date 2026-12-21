@@ -1,10 +1,13 @@
 from datetime import timedelta
+from io import StringIO
+import logging
 
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from app import main
 from app.database import engine
+from app.observability import JsonFormatter, logger
 
 
 PASSWORD = "a-long-test-password"
@@ -92,3 +95,20 @@ def test_production_rejects_untrusted_write_origins(client, monkeypatch):
     assert client.post("/api/signup", json=credentials).status_code == 403
     assert client.post("/api/signup", json=credentials, headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.post("/api/signup", json=credentials, headers={"Origin": "https://app.example"}).status_code == 201
+
+
+def test_request_logging_omits_credentials(client):
+    output = StringIO()
+    handler = logging.StreamHandler(output)
+    handler.setFormatter(JsonFormatter())
+    logger.addHandler(handler)
+    try:
+        response = client.post("/api/login", json={"email": "private@example.com", "password": "secret-password"})
+    finally:
+        logger.removeHandler(handler)
+    assert response.status_code == 401
+    assert len(response.headers["X-Request-ID"]) == 32
+    assert "authentication_failed" in output.getvalue()
+    assert response.headers["X-Request-ID"] in output.getvalue()
+    assert "private@example.com" not in output.getvalue()
+    assert "secret-password" not in output.getvalue()
