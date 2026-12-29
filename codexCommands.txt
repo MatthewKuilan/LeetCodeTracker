@@ -1,0 +1,55 @@
+Codex shell commands for this performance task
+Credentials and temporary environment values are redacted. Commands are
+recorded for reference and may require the original environment to run.
+
+Get-Content AGENTS.md; git status -sb; Get-ChildItem -Force -Name; Get-Content backend/app/database.py,backend/app/services/auth.py,backend/app/routers/problems.py,backend/app/main.py,backend/tests/conftest.py
+docker ps --format '{{.Names}} {{.Ports}}'; docker compose version
+docker desktop --help; Get-Command psql,postgres,pg_ctl -ErrorAction SilentlyContinue | Select-Object Name,Source; Get-Service -Name '*postgres*','com.docker.service' -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType; git status -sb
+docker desktop start
+docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml up --build -d
+$root=(Get-Location).Path; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml run --rm -T --no-deps -v "${root}/backend/seed_problems.py:/app/seed_problems.py:ro" -v "${root}/backend/leetcode_problems.csv:/app/leetcode_problems.csv:ro" migrate python seed_problems.py leetcode_problems.csv
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --create-account --users 100,130,140 --duration 20 --repeat 3 --continue-on-failure --output performance/reports/baseline.json
+docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml exec -T db psql -U perf_user -d perf_app -c "SELECT state, wait_event_type, count(*) FROM pg_stat_activity WHERE datname = 'perf_app' GROUP BY state, wait_event_type ORDER BY count(*) DESC;"
+git status -sb
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml -f performance/compose.diagnostics.yaml up -d --no-deps --force-recreate backend; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml -f performance/compose.diagnostics.yaml restart frontend
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; $job=Start-Job -ScriptBlock { Start-Sleep -Seconds 10; docker kill --signal=USR1 leetcode-perf-work-backend-1 }; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --users 140 --duration 25 --repeat 1 --output performance/reports/diagnostic.json; Wait-Job $job | Out-Null; Receive-Job $job; Remove-Job $job
+@'
+import subprocess, re, collections, json
+p=subprocess.run(["docker","logs","leetcode-perf-work-backend-1"],capture_output=True,text=True,errors="replace")
+s=p.stderr+"\n"+p.stdout
+events=collections.defaultdict(list)
+for line in s.splitlines():
+ try:
+  d=json.loads(line)
+  if "benchmark_event" in d: events[d["benchmark_event"]].append(d["ms"])
+ except (ValueError,TypeError): pass
+for k,v in events.items():
+ print(k,"count",len(v),"max_ms",max(v))
+blocks=re.split(r"(?m)^Thread 0x[0-9a-f]+.*$",s)
+for key in ("sqlalchemy/pool/impl.py","anyio/_backends/_asyncio.py","fastapi/routing.py","get_current_user","_do_get","_worker_thread"):
+ print(key, sum(key in b for b in blocks[1:]))
+print("thread snapshots",len(blocks)-1)
+'@ | .\backend\.venv\Scripts\python.exe -B -
+.\backend\.venv\Scripts\ruff.exe format backend/app/database.py backend/app/main.py backend/tests/test_db_admission.py performance/load_test.py performance/diagnostics/sitecustomize.py; .\backend\.venv\Scripts\ruff.exe check backend performance
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml build backend; if ($LASTEXITCODE -ne 0) { throw 'Build failed' }; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml up -d --no-deps --force-recreate backend; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml restart frontend
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --users 100,130,140 --duration 20 --repeat 3 --continue-on-failure --output performance/reports/after.json
+Get-Content backend/app/database.py; Get-Content performance/load_test.py -TotalCount 100; Get-Content .github/workflows/ci.yml -Tail 100
+git status --short; Get-Content performance/load_test.py -Tail 160; Get-Content backend/tests/test_db_admission.py; Get-Content backend/app/main.py -TotalCount 80
+Get-Content backend/tests/conftest.py -TotalCount 160; Get-Content docker-compose.production.yaml -TotalCount 150; Get-Content performance/compose.benchmark.yaml; Get-Content performance/compose.diagnostics.yaml; Get-Content backend/requirements-test.txt; Get-Content performance/reports/baseline.json -TotalCount 35
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; ; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml exec -T db createdb -U perf_user perf_test
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; ; $root=(Resolve-Path backend).Path; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml run --rm --no-deps -T -v "${root}:/app" migrate sh -c 'export TEST_DATABASE_URL="${DATABASE_URL%/*}/perf_test"; python -m pip install -q -r requirements-test.txt && python -m pytest -q' 
+foreach ($name in @('baseline','diagnostic','after')) { $report=Get-Content "performance/reports/$name.json" -Raw | ConvertFrom-Json; Write-Output $name; $report.stages | Select-Object users,repeat,requests_per_second,p95_ms,error_rate,passed | Format-Table -AutoSize }; Get-Content performance/diagnostics/sitecustomize.py -TotalCount 160; git diff --stat
+git show HEAD:backend/app/database.py; git diff -- backend/app/main.py backend/app/database.py; Get-ChildItem performance -Recurse | Select-Object FullName,Length; Get-Content codexCommands.txt -TotalCount 8; (Select-String -Path codexCommands.txt -Pattern 'local-benchmark-password|local-perf-password|local-perf-only-' -AllMatches).Count
+(Select-String -Path codexCommands.txt -Pattern 'local-benchmark-password|local-perf-password|local-perf-only-' -AllMatches) | Select-Object LineNumber; (Select-String -Path codexCommands.txt -Pattern 'POSTGRES_PASSWORD|JWT_SECRET_KEY|BENCH_PASSWORD|BENCH_EMAIL') | Select-Object LineNumber
+Get-Content codexCommands.txt | Select-Object -Index 41,42
+Get-Content backend/seed_problems.py -TotalCount 100; Get-Content backend/Dockerfile; Get-Content backend/app/routers/problems.py -TotalCount 110; Get-Content backend/app/routers/auth.py -TotalCount 110; Get-Content AGENTS.md -TotalCount 160
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --users 25,50,75 --duration 20 --repeat 3 --continue-on-failure --output performance/reports/capacity-local.json
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --users 25,50,75 --duration 20 --repeat 3 --continue-on-failure --output performance/reports/capacity-local.json
+Get-Content backend/app/models.py -TotalCount 150; Get-Content backend/seed_problems.py -Tail 30; Get-Content backend/app/config.py -TotalCount 100
+.\backend\.venv\Scripts\ruff.exe check backend performance; .\backend\.venv\Scripts\ruff.exe format --check backend performance; .\backend\.venv\Scripts\python.exe -B -m unittest discover -s performance -p 'test_*.py'; git diff --check
+$env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --users 5,10,20 --duration 20 --repeat 3 --continue-on-failure --output performance/reports/capacity-low.json
+Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors; Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory; docker info --format '{{.NCPU}} CPUs {{.MemTotal}} bytes'; git rev-parse HEAD; git branch --show-current
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; ; Get-Content performance/seed-ci.sql -Raw | docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml exec -T db psql -v ON_ERROR_STOP=1 -U perf_user -d perf_test; $env:BENCH_EMAIL='<redacted>'; $env:BENCH_PASSWORD='<redacted>'; .\backend\.venv\Scripts\python.exe -B performance/load_test.py --create-account --users 5 --duration 5 --ramp 0.5 --think-min 0.1 --think-max 0.2 --repeat 1 --p95-ms 2000 --output performance/reports/smoke-local.json
+.\backend\.venv\Scripts\ruff.exe check backend performance; .\backend\.venv\Scripts\ruff.exe format --check backend performance; .\backend\.venv\Scripts\python.exe -B -m unittest discover -s performance -p 'test_*.py'; git diff --check; git status -sb
+git add .github/workflows/ci.yml backend/app/database.py backend/app/main.py backend/requirements.txt backend/tests/test_db_admission.py codexCommands.txt performance; git commit -m 'Bound database admission and add repeatable performance checks'; git status -sb
+$env:POSTGRES_DB='perf_app'; $env:POSTGRES_USER='perf_user'; $env:POSTGRES_PASSWORD='<redacted>'; $env:JWT_SECRET_KEY='<redacted>'; $env:FRONTEND_ORIGINS='http://127.0.0.1:18080'; ; docker compose -p leetcode-perf-work -f docker-compose.production.yaml -f performance/compose.benchmark.yaml down -v --rmi local; git add codexCommands.txt; git commit --amend --no-edit; git status -sb

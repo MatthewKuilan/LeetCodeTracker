@@ -33,6 +33,7 @@ jobs:
       - run: python -m pip install -r backend/requirements-test.txt
       - run: ruff check backend
       - run: ruff format --check backend
+      - run: python -m unittest discover -s performance -p "test_*.py"
       - run: python -m pytest
         working-directory: backend
       - run: pip-audit -r backend/requirements-migrate.txt
@@ -80,6 +81,13 @@ jobs:
           done
           echo "Frontend or API proxy did not become ready."
           exit 1
+      - name: Run isolated performance smoke check
+        env:
+          BENCH_EMAIL: benchmark@example.com
+          BENCH_PASSWORD: ci-benchmark-password
+        run: |
+          docker compose -f docker-compose.production.yaml exec -T db psql -v ON_ERROR_STOP=1 -U ci_user -d ci_app < performance/seed-ci.sql
+          python3 performance/load_test.py --base-url http://127.0.0.1:8080 --origin https://example.test --create-account --users 5 --duration 5 --ramp 0.5 --think-min 0.1 --think-max 0.2 --repeat 1 --p95-ms 2000 --output performance/reports/ci-smoke.json
       - name: Check authentication rate limit
         run: |
           limited=0

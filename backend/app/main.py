@@ -1,5 +1,7 @@
+import asyncio
 import time
 import traceback
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Request
@@ -9,13 +11,20 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import app_environment, frontend_origins
-from app.database import get_db
+from app.database import DB_MAX_OVERFLOW, DB_POOL_SIZE, get_db
 from app.observability import configure_logging, logger, request_id
 from app.routers import auth, notes, problems
 
 configure_logging()
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.db_slots = asyncio.Semaphore(DB_POOL_SIZE + DB_MAX_OVERFLOW)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,

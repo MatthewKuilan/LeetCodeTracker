@@ -1,0 +1,6 @@
+services:
+  backend:
+    environment:
+      PYTHONPATH: /perfdiag:/app
+    volumes:
+      - ./performance/diagnostics:/perfdiag:ro
