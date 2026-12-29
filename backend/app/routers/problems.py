@@ -1,7 +1,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
@@ -59,7 +59,12 @@ def list_problems(
     if difficulty:
         filters.append(Problem.difficulty == difficulty)
     if q:
-        filters.append(Problem.title.icontains(q, autoescape=True))
+        filters.append(
+            or_(
+                Problem.title.icontains(q, autoescape=True),
+                Problem.topics.any(Topic.name.icontains(q, autoescape=True)),
+            )
+        )
 
     total = db.scalar(select(func.count(Problem.id)).where(*filters)) or 0
     if (page - 1) * page_size >= total:

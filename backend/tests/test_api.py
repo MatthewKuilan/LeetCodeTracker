@@ -7,6 +7,7 @@ from sqlalchemy import event
 
 from app import main
 from app.database import engine
+from app.models import Problem, Topic
 from app.observability import JsonFormatter, logger
 from app.services.auth import create_token
 
@@ -76,6 +77,40 @@ def test_catalog_filter_sort_and_pagination(client, catalog):
     assert [item["title"] for item in filtered["items"]] == ["Three Sum"]
     assert client.get("/api/problems", params={"q": "%"}).json()["total"] == 0
     assert client.get("/api/problems", params={"page": 10**20}).json()["items"] == []
+
+
+def test_catalog_search_matches_titles_and_topics(client, catalog, db):
+    first_id, _ = catalog
+    greedy = Topic(name="Greedy")
+    first = db.get(Problem, first_id)
+    first.topics.append(greedy)
+    both = Problem(
+        title="Greedy Schedule",
+        difficulty="Hard",
+        external_url="https://leetcode.com/problems/greedy-schedule/",
+        topics=[greedy],
+    )
+    title_only = Problem(
+        title="Greedy Choices",
+        difficulty="Medium",
+        external_url="https://leetcode.com/problems/greedy-choices/",
+    )
+    db.add_all([both, title_only])
+    db.commit()
+    sign_in(client, "alice@example.com")
+
+    result = client.get("/api/problems", params={"q": "gReEd"}).json()
+    assert result["total"] == 3
+    assert {item["title"] for item in result["items"]} == {
+        "Two Sum",
+        "Greedy Schedule",
+        "Greedy Choices",
+    }
+    filtered = client.get(
+        "/api/problems", params={"q": "greedy", "topic": "Array", "difficulty": "Easy"}
+    ).json()
+    assert [item["id"] for item in filtered["items"]] == [first_id]
+    assert client.get("/api/problems", params={"q": "%"}).json()["total"] == 0
 
 
 def test_catalog_loads_topics_in_a_bounded_number_of_queries(client, catalog):
