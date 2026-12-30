@@ -1,0 +1,20 @@
+.header { border-bottom: 1px solid #202c3d; background: #0e1723; }
+.inner {
+  width: min(100% - 3rem, 1000px);
+  margin: 0 auto;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+.brand { color: #a5f0df; font-weight: 700; font-size: 0.95rem; }
+.nav { display: flex; gap: 0.5rem; margin-left: auto; }
+.nav a { color: #aab8cb; text-decoration: none; padding: 0.45rem 0.65rem; border-radius: 8px; }
+.nav a[aria-current="page"] { background: #183c3a; color: #a5f0df; }
+.nav a:focus-visible { outline: 2px solid #42b8a0; outline-offset: 2px; }
+.error { color: #ff9e9e; text-align: center; }
+@media (max-width: 600px) {
+  .inner { width: calc(100% - 2rem); flex-wrap: wrap; gap: 0.5rem; padding: 0.65rem 0; }
+  .brand { flex: 1 0 100%; }
+  .nav { margin-left: 0; margin-right: auto; }
+}

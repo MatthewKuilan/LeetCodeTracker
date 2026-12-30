@@ -164,9 +164,9 @@ export function ProblemNotes({ problemId, draft, onDraftChange }: ProblemNotesPr
           {statusMessage && <p role="status" style={{ color: "#62d7ad" }}>{statusMessage}</p>}
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.6rem" }}>
             {/* Button text reflects whether this creates or updates the saved note. */}
-            <button type="submit" disabled={busy}>{saving ? "Saving…" : note ? "Save changes" : "Save note"}</button>
+            <button type="submit" className="app-action-button" disabled={busy}>{saving ? "Saving…" : note ? "Save changes" : "Save note"}</button>
             {/* Only saved notes can be deleted. */}
-            {note && <button type="button" disabled={busy} onClick={() => void deleteNote()}>{deleting ? "Deleting…" : "Delete note"}</button>}
+            {note && <button type="button" className="app-action-button" disabled={busy} onClick={() => void deleteNote()}>{deleting ? "Deleting…" : "Delete note"}</button>}
           </div>
         </form>
       )}

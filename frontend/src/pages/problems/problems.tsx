@@ -15,7 +15,7 @@ function getPositiveInt(value: string | null, fallback: number, maximum = Number
 }
 
 export default function ProblemsPage() {
-  const { request, logout } = useAuth();
+  const { request } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [topicsError, setTopicsError] = useState("");
@@ -27,20 +27,6 @@ export default function ProblemsPage() {
   const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
   const [updatingProgressProblemId, setUpdatingProgressProblemId] = useState<number | null>(null);
   const [progressError, setProgressError] = useState("");
-  const [logoutError, setLogoutError] = useState("");
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  async function handleLogout() {
-    setLoggingOut(true);
-    setLogoutError("");
-    try {
-      await logout();
-    } catch {
-      setLogoutError("Could not sign out. Please try again.");
-    } finally {
-      setLoggingOut(false);
-    }
-  }
 
   const handleNoteDraftChange = useCallback((problemId: number, draft: string) => {
     setNoteDrafts((current) => ({ ...current, [problemId]: draft }));
@@ -56,7 +42,7 @@ export default function ProblemsPage() {
     pageSize: getPositiveInt(searchParams.get("page_size"), DEFAULT_PAGE_SIZE, 15),
   }), [searchParams]);
 
-  const updateParams = useCallback((updates: Record<string, string | null>, resetPage = true) => {
+  const updateParams = useCallback((updates: Record<string, string | null>, resetPage = true, replace = false) => {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(updates)) {
       if (value === null || value === "") next.delete(key);
@@ -64,8 +50,12 @@ export default function ProblemsPage() {
     }
     if (resetPage) next.delete("page");
     setActiveNotesProblemId(null);
-    setSearchParams(next);
+    setSearchParams(next, { replace });
   }, [searchParams, setSearchParams]);
+
+  const updateQuery = useCallback((q: string) => {
+    updateParams({ q }, true, true);
+  }, [updateParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,10 +127,6 @@ export default function ProblemsPage() {
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>
-        <button type="button" onClick={() => void handleLogout()} disabled={loggingOut}>
-          {loggingOut ? "Signing out…" : "Sign out"}
-        </button>
-        {logoutError && <p className={styles.inlineError} role="alert">{logoutError}</p>}
         <p className={styles.eyebrow}>PRACTICE LIBRARY</p>
         <h1>Problems</h1>
         <p className={styles.intro}>Find your next problem and keep your practice moving.</p>
@@ -149,12 +135,11 @@ export default function ProblemsPage() {
       {topicsError && <p className={styles.inlineError} role="alert">{topicsError}</p>}
       <TopicBar topics={topics} selectedTopic={filters.topic} loading={loading} onSelectTopic={(topic) => updateParams({ topic })} />
       <ProblemToolBar
-        key={filters.q}
         query={filters.q}
         difficulty={filters.difficulty as ProblemDifficulty | ""}
         sortBy={filters.sortBy as ProblemSortBy}
         sortOrder={filters.sortOrder as SortOrder}
-        onQueryChange={(q) => updateParams({ q })}
+        onQueryChange={updateQuery}
         onDifficultyChange={(difficulty) => updateParams({ difficulty })}
         onSortChange={(sortBy, sortOrder) => updateParams({ sort_by: sortBy, sort_order: sortOrder })}
       />
@@ -163,7 +148,7 @@ export default function ProblemsPage() {
         {progressError && <p className={styles.inlineError} role="alert">{progressError}</p>}
         <div className={styles.resultsHeader}>
           <h2>{filters.topic || "All problems"}</h2>
-          {result && <span>{result.total.toLocaleString()} problems</span>}
+          {result && <span>{result.total.toLocaleString()} {result.total === 1 ? "problem" : "problems"}</span>}
         </div>
         {error ? <div className={styles.stateMessage} role="alert">{error}</div> : loading ? (
           <div className={styles.stateMessage} role="status">Loading problems…</div>
@@ -172,7 +157,8 @@ export default function ProblemsPage() {
             {result.items.map((problem: Problem) => (
               <li key={problem.id} className={styles.problemRow}>
                 <div className={styles.problemMain}>
-                  <a 
+                  <div className={styles.titleActions}>
+                  <a
                     className={styles.problemTitle} 
                     href={problem.external_url} 
                     target="_blank" rel="noreferrer"
@@ -181,12 +167,14 @@ export default function ProblemsPage() {
                   </a>
                   <button
                     type="button"
+                    className="app-action-button"
                     aria-expanded={activeNotesProblemId === problem.id}
                     aria-controls={`problem-notes-${problem.id}`}
                     onClick={() => setActiveNotesProblemId((current) => current === problem.id ? null : problem.id)}
                   >
                     {activeNotesProblemId === problem.id ? "Close notes" : "Notes"}
                   </button>
+                  </div>
                   <div className={styles.topicTags} aria-label="Problem topics">
                     {problem.topics.map((topic) => (
                       <span key={topic.id} className={styles.tag}>{
@@ -213,7 +201,7 @@ export default function ProblemsPage() {
                     type="button"
                     aria-pressed={problem.is_solved}
                     disabled={updatingProgressProblemId !== null}
-                    className={problem.is_solved ? styles.solved : styles.unsolved}
+                    className="app-action-button"
                     onClick={() => void toggleSolved(problem)}
                   >
                     {updatingProgressProblemId === problem.id
@@ -224,7 +212,10 @@ export default function ProblemsPage() {
               </li>
             ))}
           </ul>
-        ) : <div className={styles.stateMessage}>No problems match these filters. Try changing your search.</div>}
+        ) : <div className={styles.stateMessage}>
+          <p>No problems match these filters.</p>
+          <button type="button" onClick={() => updateParams({ q: null, topic: null, difficulty: null })}>Clear filters</button>
+        </div>}
       </section>
 
       {result && result.total > 0 && <nav className={styles.pagination} aria-label="Problem pages">

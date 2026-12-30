@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
-from app.models import Problem, Topic, User, UserProblemProgress
+from app.models import Problem, ProgressEvent, Topic, User, UserProblemProgress
 from app.observability import logger
 from app.schemas.problems import (
     ProblemPageResponse,
@@ -144,7 +144,15 @@ def update_problem_progress(
     if problem is None:
         raise HTTPException(status_code=404, detail="Problem not found")
 
-    progress = db.get(UserProblemProgress, (current_user.id, problem_id))
+    progress = db.scalar(
+        select(UserProblemProgress)
+        .where(
+            UserProblemProgress.user_id == current_user.id,
+            UserProblemProgress.problem_id == problem_id,
+        )
+        .with_for_update()
+    )
+    changed = (progress.is_solved if progress is not None else False) != progress_data.is_solved
     if progress is None:
         progress = UserProblemProgress(
             user_id=current_user.id,
@@ -154,6 +162,15 @@ def update_problem_progress(
         db.add(progress)
     else:
         progress.is_solved = progress_data.is_solved
+
+    if changed:
+        db.add(
+            ProgressEvent(
+                user_id=current_user.id,
+                problem_id=problem_id,
+                is_solved=progress_data.is_solved,
+            )
+        )
 
     try:
         db.commit()

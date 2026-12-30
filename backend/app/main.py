@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import app_environment, frontend_origins
 from app.database import DB_MAX_OVERFLOW, DB_POOL_SIZE, get_db
 from app.observability import configure_logging, logger, request_id
-from app.routers import auth, notes, problems
+from app.routers import auth, dashboard, notes, problems
 
 configure_logging()
 
@@ -92,3 +92,4 @@ def database_health(db: Session = Depends(get_db)):
 app.include_router(auth.router)
 app.include_router(problems.router)
 app.include_router(notes.router)
+app.include_router(dashboard.router)

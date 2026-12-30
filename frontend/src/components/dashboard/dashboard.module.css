@@ -1,0 +1,60 @@
+.page { width: min(100% - 3rem, 1000px); margin: 0 auto; padding: 2.5rem 0 4rem; }
+.pageHeader { margin-bottom: 2rem; }
+.eyebrow { color: #61cdb4; font-size: 0.72rem; font-weight: 750; letter-spacing: 0.17em; }
+.pageHeader h1 { margin: 0.35rem 0; color: #f1f5fb; font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -0.045em; }
+.pageHeader > p:last-child, .detail { color: #a0afc2; }
+.accountLabel { color: #a0afc2; font-size: 0.8rem; margin-top: 0.35rem; overflow-wrap: anywhere; }
+.section { margin-top: 2rem; }
+.sectionHeading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.sectionHeading h2 { margin: 0; color: #e6edf7; font-size: 1.3rem; font-weight: 650; }
+.page a { color: #85dfc8; text-decoration: none; }
+.page a:hover { text-decoration: underline; }
+.page a:focus-visible, .activityDetails summary:focus-visible { outline: 2px solid #42b8a0; outline-offset: 2px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.8rem; }
+.statCard, .panel { background: #0e1723; border: 1px solid #202c3d; border-radius: 14px; }
+.statCard { display: flex; flex-direction: column; gap: 0.3rem; padding: 1rem 1.15rem; }
+.statLabel, .detail { font-size: 0.82rem; }
+.statLabel { color: #aab8cb; }
+.statValue { color: #f1f5fb; font-size: clamp(1.6rem, 4vw, 2.3rem); line-height: 1.15; }
+.twoColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; margin-top: 0.8rem; }
+.panel { min-width: 0; padding: 1.15rem; }
+.panel h3 { margin: 0 0 1rem; color: #e6edf7; font-size: 1rem; font-weight: 650; }
+.difficultyChart { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+.donut { width: 135px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+.donut span { width: 72%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: #0e1723; color: #f1f5fb; font-weight: 700; }
+.legend, .topicList, .ranking, .activityBars { list-style: none; margin: 0; padding: 0; }
+.legend { flex: 1; min-width: 105px; display: grid; gap: 0.55rem; font-size: 0.85rem; }
+.legend li { display: flex; align-items: center; gap: 0.45rem; }
+.legend i { width: 0.65rem; height: 0.65rem; border-radius: 50%; }
+.legend strong { margin-left: auto; color: #e6edf7; }
+.topicList { display: grid; gap: 0.75rem; }
+.barLabel, .ranking li { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.barLabel { font-size: 0.82rem; color: #c5d2e2; margin-bottom: 0.25rem; }
+.barTrack { height: 7px; background: #27374a; border-radius: 99px; overflow: hidden; }
+.barFill, .activityTrack > div { background: #42b8a0; border-radius: 99px; }
+.barFill { height: 100%; }
+.ranking li { padding: 0.6rem 0; border-bottom: 1px solid #202c3d; font-size: 0.85rem; }
+.ranking li:last-child { border: 0; }
+.ranking time, .ranking span { color: #a0afc2; font-size: 0.75rem; white-space: nowrap; }
+.ranking li a { flex: 1; }
+.rankNumber { min-width: 1.2rem; }
+.heatmap { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 12px); grid-auto-columns: 12px; gap: 3px; margin-bottom: 0.5rem; }
+.heatCell { border-radius: 3px; }
+.chartHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+.periodButtons { display: flex; gap: 0.35rem; }
+.periodButtons button { font-size: 0.7rem; padding: 0.3rem 0.5rem; }
+.activityBars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.2rem; margin: 1rem 0; }
+.activityBars li { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; min-width: 0; font-size: 0.6rem; text-align: center; }
+.activityBars strong { color: #dce5f1; }
+.activityTrack { height: 64px; width: 70%; background: #202c3d; display: flex; align-items: end; border-radius: 5px; }
+.activityTrack > div { width: 100%; }
+.activityDetails { font-size: 0.78rem; margin-top: 0.6rem; color: #a0afc2; }
+.activityDetails summary { cursor: pointer; }
+@media (max-width: 760px) {
+  .twoColumns { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .page { width: calc(100% - 2rem); padding-top: 1.5rem; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { padding: 0.85rem; }
+}

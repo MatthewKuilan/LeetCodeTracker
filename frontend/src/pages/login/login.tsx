@@ -53,7 +53,7 @@ export default function Login() {
                 throw new Error('Login succeeded, but the session could not be verified');
             }
 
-            navigate('/problems');
+            navigate('/dashboard');
 
         } catch (error) {
             setError(error instanceof Error ? error.message : 'Authentication failed');
@@ -70,23 +70,32 @@ export default function Login() {
 
     return (
         <form onSubmit={handleSubmit} className={styles.formContainer}>
-            <h2>{isSignup ? 'Create an Account' : 'Welcome Back'}</h2>
-            {error && <p role="alert">{error}</p>}
-            <input 
-                type='email'
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder='you@example.com'
-                required
-            />
-            <input
-                type='password'
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder='*********'
-                required
-                minLength={isSignup ? 8 : undefined}
+            <header className={styles.formHeader}>
+                <p className={styles.brandName}>LeetCode Tracker</p>
+                <h2>{isSignup ? 'Create an Account' : 'Welcome Back'}</h2>
+            </header>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            <label className={styles.inputField}>
+                Email
+                <input
+                    type='email'
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder='you@example.com'
+                    required
                 />
+            </label>
+            <label className={styles.inputField}>
+                Password
+                <input
+                    type='password'
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder='*********'
+                    required
+                    minLength={isSignup ? 8 : undefined}
+                />
+            </label>
             <button type='submit' className={styles.submitButton} disabled={submitting}>
                 {submitting ? 'Please wait…' : isSignup ? 'Sign Up' : "Log In"}
             </button>

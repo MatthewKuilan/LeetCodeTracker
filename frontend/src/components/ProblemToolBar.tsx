@@ -1,6 +1,8 @@
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import type { ProblemDifficulty, ProblemSortBy, SortOrder } from "../types/problem";
 import styles from "./ProblemToolBar.module.css";
+
+const SEARCH_DEBOUNCE_MS = 500;
 
 interface ProblemToolBarProps {
   query: string;
@@ -15,16 +17,29 @@ interface ProblemToolBarProps {
 export function ProblemToolBar({ query, difficulty, sortBy, sortOrder, onQueryChange, onDifficultyChange, onSortChange }: ProblemToolBarProps) {
   const [draftQuery, setDraftQuery] = useState(query);
 
+  useEffect(() => {
+    // Restore the input when navigating through browser history.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraftQuery(query);
+  }, [query]);
+
+  useEffect(() => {
+    const nextQuery = draftQuery.trim();
+    if (nextQuery === query) return;
+    const timer = window.setTimeout(() => onQueryChange(nextQuery), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draftQuery, query, onQueryChange]);
+
   function submitSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    onQueryChange(draftQuery.trim());
+    if (draftQuery.trim() !== query) onQueryChange(draftQuery.trim());
   }
 
   return (
     <form className={styles.toolbar} onSubmit={submitSearch} role="search">
       <label className={styles.searchLabel}>
         <span className={styles.srOnly}>Search problems</span>
-        <input type="search" value={draftQuery} maxLength={100} placeholder="Search problems" onChange={(event) => setDraftQuery(event.target.value)} />
+        <input type="search" value={draftQuery} maxLength={100} placeholder="Search titles or topics" onChange={(event) => setDraftQuery(event.target.value)} />
       </label>
       <label className={styles.controlLabel}>
         <span>Difficulty</span>
@@ -47,7 +62,7 @@ export function ProblemToolBar({ query, difficulty, sortBy, sortOrder, onQueryCh
           <option value="difficulty:desc">Difficulty descending</option>
         </select>
       </label>
-      <button className={styles.searchButton} type="submit">Search</button>
+      <button className={`${styles.searchButton} app-action-button`} type="submit">Search</button>
     </form>
   );
 }
